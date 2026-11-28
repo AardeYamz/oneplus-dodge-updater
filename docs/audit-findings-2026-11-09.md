@@ -126,7 +126,7 @@ Verification run: `toolbox/src/parse.rs` unit tests compiled and run standalone 
 ### L3. No mermaid lint workflow, though the README has a mermaid block
 
 - [ ] Location: `.github/workflows/` has only `build.yml`. `README.md:40-45` contains a mermaid block. The org standard (global CLAUDE.md) says each repo calls the shared linter from a `mermaid-lint.yml` workflow.
-- Fix: add `mermaid-lint.yml` calling `AardeYamz/personal-domain-devops/mermaid-lint@v1`, with the action pinned to a full SHA (check access first, the source repo may be private). The local linter run passes (1 block, 0 failed).
+- Fix: add `mermaid-lint.yml` calling `AardeYamz/infra-sites/mermaid-lint@v1`, with the action pinned to a full SHA (check access first, the source repo may be private). The local linter run passes (1 block, 0 failed).
 - Verify: `act -l` lists the job, and the job passes on the README.
 
 ### L4. Dependencies behind latest (not the zip crate, which is H1)
