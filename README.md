@@ -46,7 +46,7 @@ docs/               update flow, audit findings
 
 | Repo | Role |
 |---|---|
-| [workflows](https://github.com/AardeYamz/workflows) | shared CI workflows |
+| [infra-workflows](https://github.com/AardeYamz/infra-workflows) | shared CI workflows |
 
 ## Commands
 
