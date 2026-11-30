@@ -74,7 +74,7 @@ Never run `fastboot -w`, `fastboot erase userdata` or "Format data" unless you m
 
 Shared workflows come from [infra-workflows](https://github.com/AardeYamz/infra-workflows), pinned by SHA. Jobs run on GitHub-hosted runners (the Linux build can use a self-hosted one).
 
-`main` is merged into every open PR hourly, from a private repo with a one-hour GitHub App token; no key for it is stored here. A PR that conflicts gets a comment. Add the `no-sync` label to opt a PR out. Fork and Dependabot PRs are skipped.
+`main` is merged into every open PR a few times a day, from a private repo with a one-hour GitHub App token; no key for it is stored here. A PR that conflicts gets a comment. Add the `no-sync` label to opt a PR out. Fork and Dependabot PRs are skipped.
 
 ## Docs
 
