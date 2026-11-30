@@ -63,6 +63,19 @@ pwsh scripts\test-helpers.ps1                           # script helper tests
 
 Never run `fastboot -w`, `fastboot erase userdata` or "Format data" unless you mean to wipe the phone.
 
+## How it is built
+
+| Workflow | What it does | Keys |
+|---|---|---|
+| `ci.yml` | shared lint, CodeQL and dependency review | none |
+| `build.yml` | tests and builds the Toolbox for Windows and Linux, kept as artifacts | none |
+| `dependabot-auto-merge.yml` | merges Dependabot PRs that pass | none (`GITHUB_TOKEN`) |
+| `retry.yml` | re-runs a job lost with its runner, through the shared `retry-failed` | none |
+
+Shared workflows come from [infra-workflows](https://github.com/AardeYamz/infra-workflows), pinned by SHA. Jobs run on GitHub-hosted runners (the Linux build can use a self-hosted one).
+
+`main` is merged into every open PR hourly, from a private repo with a one-hour GitHub App token; no key for it is stored here. A PR that conflicts gets a comment. Add the `no-sync` label to opt a PR out. Fork and Dependabot PRs are skipped.
+
 ## Docs
 
 - [docs/update-flow.md](docs/update-flow.md): the update step by step, using the Toolbox, flashing by hand and known issues.
