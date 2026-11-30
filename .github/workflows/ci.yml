@@ -28,3 +28,20 @@ jobs:
       codeql-languages: actions,javascript-typescript,rust
       dependency-review: true
       dependency-review-severity: high
+
+  # After a push to main, merges main into each open PR branch that is behind (the shared sync-prs.yml: comments on a PR
+  # that conflicts; skips fork and Dependabot PRs, and merges that would change .github/workflows). Its push starts no
+  # pull_request runs, so it dispatches ci.yml and build.yml on each branch it updates. To run it by hand,
+  # dispatch this workflow on main.
+  sync:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: sync-prs
+      cancel-in-progress: false
+    permissions:
+      contents: write       # pushes the merge commit to the PR branch
+      pull-requests: write  # comments on a PR that conflicts
+      actions: write        # dispatches workflows on the updated branches
+    uses: AardeYamz/infra-workflows/.github/workflows/sync-prs.yml@a677b2aa1eca2d3e6614da1f7d0e647c6b0b3fc6 # v1.5.9
+    with:
+      dispatch-workflows: ci.yml build.yml
