@@ -22,7 +22,7 @@ jobs:
       pull-requests: read     # lists a PR's changed files
       security-events: write  # zizmor and CodeQL upload SARIF to code scanning
       actions: read
-    uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@613be52f291529222aba37a6d67a9975581751a6 # v1.5.8
+    uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@a677b2aa1eca2d3e6614da1f7d0e647c6b0b3fc6 # v1.5.9
     with:
       codeql: true
       codeql-languages: actions,javascript-typescript,rust
