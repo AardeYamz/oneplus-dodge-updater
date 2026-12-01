@@ -2,8 +2,10 @@
 // ui/ is the page (rendered by the system WebView); src/toolbox.rs owns everything that touches the phone, the network or the disk.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod hash;
 mod parse;
 mod toolbox;
+mod util;
 
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
