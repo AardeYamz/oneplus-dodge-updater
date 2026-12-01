@@ -51,6 +51,7 @@ fn fetch_pinned(pin: &Path, dir: &Path) -> Result<(), String> {
         ureq::get(&url)
             .call()
             .map_err(|e| format!("{url}: {e}"))?
+            .into_body()
             .into_reader()
             .read_to_end(&mut data)
             .map_err(|e| format!("{url}: {e}"))?;
