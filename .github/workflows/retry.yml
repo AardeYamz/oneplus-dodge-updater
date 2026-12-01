@@ -15,6 +15,6 @@ jobs:
   retry:
     permissions:
       actions: write   # re-runs the failed jobs
-    uses: AardeYamz/infra-workflows/.github/workflows/retry-failed.yml@89d412ce5ee737921603d8faee7488c982f7b606 # v1.5.15
+    uses: AardeYamz/infra-workflows/.github/workflows/retry-failed.yml@da1b34f482c578843889bcfed5265b204571c4a9 # v1.5.16
     with:
       max-attempts: 3
