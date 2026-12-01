@@ -80,12 +80,15 @@ impl Toolbox {
         if let Some(Value::Object(m)) = saved.iter().find_map(|f| serde_json::from_slice(&fs::read(f).ok()?).ok()) {
             settings.extend(m);
         }
-        #[cfg_attr(not(windows), allow(unused_mut))]
-        let mut http = ureq::AgentBuilder::new().try_proxy_from_env(true);
+        // The proxy comes from HTTP(S)_PROXY / NO_PROXY by default. Only connecting is timed: images are multi-GB.
+        let http = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30)));
         #[cfg(windows)]
-        if let Ok(tls) = native_tls::TlsConnector::new() {
-            http = http.tls_connector(std::sync::Arc::new(tls));
-        }
+        let http = http.tls_config(
+            ureq::tls::TlsConfig::builder()
+                .provider(ureq::tls::TlsProvider::NativeTls)
+                .root_certs(ureq::tls::RootCerts::PlatformVerifier) // the Windows certificate store
+                .build(),
+        );
         Self {
             app,
             settings_file,
@@ -93,7 +96,7 @@ impl Toolbox {
             target: Mutex::new(None),
             running: Mutex::new(None),
             cancelled: AtomicBool::new(false),
-            http: http.build(),
+            http: http.build().into(),
         }
     }
 
@@ -339,11 +342,11 @@ impl Toolbox {
         }
         self.log(&format!("Downloading {}", f.url), "info");
         let res = self.http.get(&f.url).call().map_err(|e| match e {
-            ureq::Error::Status(code, _) => format!("Download failed ({code}): {}", f.url),
+            ureq::Error::StatusCode(code) => format!("Download failed ({code}): {}", f.url),
             e => e.to_string(),
         })?;
         let mut last = Instant::now() - Duration::from_secs(1);
-        save_verified(res.into_reader(), out, &f.sha256, |done| {
+        save_verified(res.into_body().into_reader(), out, &f.sha256, |done| {
             self.check_cancel()?;
             if last.elapsed() >= Duration::from_millis(250) {
                 // keep IPC traffic down on multi-GB files
@@ -389,7 +392,7 @@ impl Toolbox {
     // --- Build selection ---
     fn latest(&self, build: &str) -> R<Value> {
         let url = format!("{API}/{}/builds", self.s("device"));
-        let api: Value = serde_json::from_reader(self.http.get(&url).call().map_err(err)?.into_reader()).map_err(err)?;
+        let api: Value = serde_json::from_reader(self.http.get(&url).call().map_err(err)?.into_body().into_reader()).map_err(err)?;
         let release = parse::pick_release(&api, build)?;
         let filename = release.rom.filename.clone();
         let (major, date) = parse::lineage_version(&filename).ok_or("Unexpected build filename in the API response.")?;
