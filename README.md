@@ -82,6 +82,7 @@ Shared workflows come from [infra-workflows](https://github.com/AardeYamz/infra-
 - Script parameters and behaviour: `Get-Help .\scripts\update-lineage.ps1 -Full` (same for `build-toolbox.ps1`).
 - [LineageOS dodge wiki](https://wiki.lineageos.org/devices/dodge/): [install](https://wiki.lineageos.org/devices/dodge/install/), [upgrade](https://wiki.lineageos.org/devices/dodge/upgrade/), [nightlies](https://download.lineageos.org/devices/dodge/builds).
 - [docs/audit-findings-2026-11-09.md](docs/audit-findings-2026-11-09.md): audit work list.
+- [docs/review-2026-12-01-perf-quality.md](docs/review-2026-12-01-perf-quality.md): performance and code quality review, with the measured numbers and the open issues.
 
 ## License
 
