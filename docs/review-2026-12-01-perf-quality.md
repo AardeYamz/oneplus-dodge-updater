@@ -8,7 +8,7 @@ Scope read: all of `toolbox/src/`, `toolbox/build.rs`, `toolbox/Cargo.toml`, `to
 
 Run on Linux x86_64 with rustc 1.100.1:
 
-- `cargo test` over the real sources, 18 tests: `parse` (11), `fetch` (2, moved from `toolbox.rs`), `util` (3, new), `hash` (1, new), `measure` (2, the benchmarks below). All pass.
+- `cargo test` over the real sources, 18 tests: `parse` (10), `fetch` (2, moved from `toolbox.rs`), `util` (3, new), `hash` (1, new), `measure` (2, the benchmarks below). All pass.
 - `cargo clippy --all-targets`: one warning left, in `parse.rs` (see Q10). Nothing from the new modules.
 - The two benchmarks below, release profile.
 
