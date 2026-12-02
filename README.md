@@ -74,7 +74,7 @@ Never run `fastboot -w`, `fastboot erase userdata` or "Format data" unless you m
 
 Shared workflows come from [infra-workflows](https://github.com/AardeYamz/infra-workflows), pinned by SHA. Jobs run on GitHub-hosted runners (the Linux build can use a self-hosted one).
 
-`main` is merged into every open PR a few times a day, from a private repo with a one-hour GitHub App token; no key for it is stored here. A PR that conflicts gets a comment. Add the `no-sync` label to opt a PR out. Fork and Dependabot PRs are skipped.
+`main` is merged into every open PR a few times a day, from infra-sites with a one-hour GitHub App token; no key for it is stored here. A PR that conflicts gets a comment. Add the `no-sync` label to opt a PR out. Fork and Dependabot PRs are skipped.
 
 ## Docs
 
@@ -82,7 +82,3 @@ Shared workflows come from [infra-workflows](https://github.com/AardeYamz/infra-
 - Script parameters and behaviour: `Get-Help .\scripts\update-lineage.ps1 -Full` (same for `build-toolbox.ps1`).
 - [LineageOS dodge wiki](https://wiki.lineageos.org/devices/dodge/): [install](https://wiki.lineageos.org/devices/dodge/install/), [upgrade](https://wiki.lineageos.org/devices/dodge/upgrade/), [nightlies](https://download.lineageos.org/devices/dodge/builds).
 - [docs/audit-findings-2026-11-09.md](docs/audit-findings-2026-11-09.md): audit work list.
-
-## License
-
-[MIT](LICENSE)
