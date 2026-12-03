@@ -59,6 +59,7 @@ cd toolbox; cargo run; cd ..                            # Toolbox in dev mode
 pwsh scripts\build-toolbox.ps1                          # portable exe; -Fast, -BumpTheme
 cargo test --manifest-path toolbox/Cargo.toml           # unit tests
 pwsh scripts\test-helpers.ps1                           # script helper tests
+pwsh scripts\clean-caches.ps1                           # list Rust build output; -Apply removes it
 ```
 
 Never run `fastboot -w`, `fastboot erase userdata` or "Format data" unless you mean to wipe the phone.
