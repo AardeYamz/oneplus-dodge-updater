@@ -1,10 +1,11 @@
 name: Dependabot auto-merge
 
 # Merges Dependabot's patch and minor updates (and dev-only majors) once this repo's "Build" workflow passes, with the shared
-# workflow in AardeYamz/infra-workflows. Production major bumps are left for review. pull_request_target is required so the job gets a
-# write token on a Dependabot PR; it is safe because nothing from the PR head is checked out or run.
-on: # zizmor: ignore[dangerous-triggers]
-  pull_request_target:
+# workflow in AardeYamz/infra-workflows. Production major bumps are left for review. `pull_request`, not
+# `pull_request_target`, which GitHub blocks in public repos since 2026-12-02. The job's `permissions:` block gives a
+# Dependabot run a write token; nothing from the PR is checked out or run.
+on:
+  pull_request:
     branches: [main]
 
 permissions:
