@@ -67,3 +67,5 @@ jobs:
         with:
           name: dodge-toolbox-${{ matrix.name }}
           path: toolbox/target/fast/${{ matrix.exe }}
+          # main builds are the only download of the Toolbox (no releases), so keep them a month; PR builds only a few days.
+          retention-days: ${{ github.event_name == 'push' && 30 || 3 }}
