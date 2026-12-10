@@ -40,6 +40,21 @@ struct Target {
     pushed_at: Option<u64>, // phone clock (epoch seconds) when init_boot was pushed; patched images must be newer
 }
 
+/// Holds the "a step is running" flag, and frees it when dropped.
+struct Busy<'a>(&'a AtomicBool);
+
+impl<'a> Busy<'a> {
+    fn claim(flag: &'a AtomicBool) -> Option<Self> {
+        (!flag.swap(true, SeqCst)).then(|| Busy(flag))
+    }
+}
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, SeqCst);
+    }
+}
+
 pub struct Toolbox {
     app: AppHandle,
     settings_file: PathBuf,
@@ -47,6 +62,7 @@ pub struct Toolbox {
     target: Mutex<Option<Target>>,
     running: Mutex<Option<Child>>, // the child process currently streaming to the log
     cancelled: AtomicBool,         // set by Cancel; checked by the wait loops and downloads
+    busy: AtomicBool,              // a step is running; see `Busy`
     http: ureq::Agent,
 }
 
@@ -96,6 +112,7 @@ impl Toolbox {
             target: Mutex::new(None),
             running: Mutex::new(None),
             cancelled: AtomicBool::new(false),
+            busy: AtomicBool::new(false),
             http: http.build().into(),
         }
     }
@@ -414,9 +431,17 @@ impl Toolbox {
 
     // --- Steps. Each returns a short result string (or an object) for the UI. ---
     pub fn step(&self, name: &str, args: &Value) -> Value {
-        if name != "status" {
+        // Status only reads and the page polls it, so it runs beside a step. Every other step runs alone: a second one
+        // would clear the first one's Cancel and take over `running`.
+        let _busy = if name == "status" {
+            None
+        } else {
+            let Some(busy) = Busy::claim(&self.busy) else {
+                return json!({ "ok": false, "error": "busy" });
+            };
             self.cancelled.store(false, SeqCst);
-        }
+            Some(busy)
+        };
         let arg = |k: &str| args[k].as_str().unwrap_or_default().to_string();
         let r = match name {
             "status" => Ok(self.status()),
@@ -730,6 +755,16 @@ fn settings_paths() -> (PathBuf, Vec<PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_one_step_runs_at_a_time() {
+        let flag = AtomicBool::new(false);
+        let first = Busy::claim(&flag);
+        assert!(first.is_some());
+        thread::scope(|s| assert!(s.spawn(|| Busy::claim(&flag).is_none()).join().unwrap()));
+        drop(first);
+        assert!(Busy::claim(&flag).is_some());
+    }
 
     #[test]
     fn unzip_skips_entries_outside_the_destination() {
