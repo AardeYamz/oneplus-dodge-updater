@@ -169,6 +169,21 @@ pub fn pick_release(builds: &Value, date: &str) -> Result<Release, String> {
     Err("Build not found in the API response.".into())
 }
 
+/// Every nightly the API lists, newest first, as (yyyyMMdd, ROM filename, size).
+pub fn list_builds(builds: &Value) -> Vec<(String, String, u64)> {
+    let mut list: Vec<&Value> = builds.as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    list.sort_by_key(|b| std::cmp::Reverse(b["datetime"].as_u64().unwrap_or(0)));
+    list.iter()
+        .filter_map(|b| {
+            b["files"].as_array()?.iter().find_map(|f| {
+                let name = f["filename"].as_str().filter(|n| n.starts_with("lineage-") && n.ends_with("-signed.zip"))?;
+                let (_, date) = lineage_version(name)?;
+                Some((date, name.to_string(), f["size"].as_u64().unwrap_or(0)))
+            })
+        })
+        .collect()
+}
+
 /// The kernel's "vermagic=6.6.x-..." string in a boot image (up to 40 bytes, stops at NUL). Was `/vermagic=[^\x00]{0,40}/`.
 pub fn vermagic(data: &[u8]) -> Option<String> {
     let i = data.windows(9).position(|w| w == b"vermagic=")?;
@@ -327,6 +342,8 @@ mod tests {
         assert!(old.rom.filename.contains("20261110"));
         assert_eq!(old.images.iter().map(|i| i.filename.as_str()).collect::<Vec<_>>(), IMAGES);
         assert!(pick_release(&api, "20260101").is_err());
+        let dates: Vec<_> = list_builds(&api).into_iter().map(|b| b.0).collect();
+        assert_eq!(dates, ["20261117", "20261110"]);
         api[1]["files"][2]["sha256"] = "".into(); // init_boot.img without a hash: refuse rather than skip the check
         assert!(pick_release(&api, "").unwrap_err().contains("init_boot.img"));
     }

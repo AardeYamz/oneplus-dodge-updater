@@ -37,6 +37,7 @@ struct Target {
     date: String,
     dir: PathBuf,
     zip: PathBuf,
+    local_zip: bool, // the zip was chosen by hand: verify it, never remove or download over it
     pushed_at: Option<u64>, // phone clock (epoch seconds) when init_boot was pushed; patched images must be newer
 }
 
@@ -407,16 +408,36 @@ impl Toolbox {
     }
 
     // --- Build selection ---
-    fn latest(&self, build: &str) -> R<Value> {
+    fn builds(&self) -> R<Value> {
         let url = format!("{API}/{}/builds", self.s("device"));
-        let api: Value = serde_json::from_reader(self.http.get(&url).call().map_err(err)?.into_body().into_reader()).map_err(err)?;
-        let release = parse::pick_release(&api, build)?;
+        serde_json::from_reader(self.http.get(&url).call().map_err(err)?.into_body().into_reader()).map_err(err)
+    }
+
+    fn list_builds(&self) -> R<Value> {
+        let list = parse::list_builds(&self.builds()?);
+        Ok(list.into_iter().map(|(date, filename, size)| json!({ "date": date, "filename": filename, "size": size })).collect())
+    }
+
+    /// `file` (a ROM zip already on disk) wins over `build`. It must be a nightly the API still lists, because the
+    /// published SHA-256 and the matching recovery.img / init_boot.img come from there.
+    fn latest(&self, build: &str, file: &str) -> R<Value> {
+        let name = Path::new(file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let wanted = if file.is_empty() {
+            build.to_string()
+        } else {
+            parse::lineage_version(&name).ok_or_else(|| format!("'{name}' is not a LineageOS nightly zip name."))?.1
+        };
+        let release = parse::pick_release(&self.builds()?, &wanted)?;
+        if !file.is_empty() && release.rom.filename != name {
+            return Err(format!("The API lists {} for that date, not {name}.", release.rom.filename));
+        }
         let filename = release.rom.filename.clone();
         let (major, date) = parse::lineage_version(&filename).ok_or("Unexpected build filename in the API response.")?;
         let r = json!({ "filename": filename, "size": release.rom.size, "major": major });
         let t = Target {
             dir: self.artifact(&["builds", &format!("{major}-{date}")]),
-            zip: self.artifact(&["lineage", &filename]),
+            zip: if file.is_empty() { self.artifact(&["lineage", &filename]) } else { PathBuf::from(file) },
+            local_zip: !file.is_empty(),
             release,
             pushed_at: None,
             date,
@@ -431,9 +452,9 @@ impl Toolbox {
 
     // --- Steps. Each returns a short result string (or an object) for the UI. ---
     pub fn step(&self, name: &str, args: &Value) -> Value {
-        // Status only reads and the page polls it, so it runs beside a step. Every other step runs alone: a second one
+        // Status and the build list only read, so they run beside a step. Every other step runs alone: a second one
         // would clear the first one's Cancel and take over `running`.
-        let _busy = if name == "status" {
+        let _busy = if name == "status" || name == "listBuilds" {
             None
         } else {
             let Some(busy) = Busy::claim(&self.busy) else {
@@ -445,7 +466,8 @@ impl Toolbox {
         let arg = |k: &str| args[k].as_str().unwrap_or_default().to_string();
         let r = match name {
             "status" => Ok(self.status()),
-            "pickBuild" => self.pick_build(&arg("build")),
+            "listBuilds" => self.list_builds(),
+            "pickBuild" => self.pick_build(&arg("build"), &arg("file")),
             "download" => self.step_download().map(Value::from),
             "extractFox" => self.extract_fox().map(Value::from),
             "flashLineageRecovery" => self.flash_lineage_recovery().map(Value::from),
@@ -483,8 +505,8 @@ impl Toolbox {
         info
     }
 
-    fn pick_build(&self, build: &str) -> R<Value> {
-        let t = self.latest(build)?;
+    fn pick_build(&self, build: &str, file: &str) -> R<Value> {
+        let t = self.latest(build, file)?;
         let current = if self.device_state() == "device" { self.prop("ro.lineage.version") } else { String::new() };
         let major = t["major"].as_str().unwrap_or_default();
         let major_change = !current.is_empty() && !current.starts_with(&format!("{major}."));
@@ -492,10 +514,18 @@ impl Toolbox {
     }
 
     fn step_download(&self) -> R<&'static str> {
-        let (release, dir, zip) = self.need_target(|t| (t.release.clone(), t.dir.clone(), t.zip.clone()))?;
+        let (release, dir, zip, local_zip) = self.need_target(|t| (t.release.clone(), t.dir.clone(), t.zip.clone(), t.local_zip))?;
         fs::create_dir_all(&dir).map_err(err)?;
-        fs::create_dir_all(zip.parent().unwrap()).map_err(err)?;
-        self.download(&release.rom, &zip)?;
+        if local_zip {
+            self.log(&format!("Checking {}...", zip.display()), "info");
+            if self.sha256(&zip)? != release.rom.sha256 {
+                return Err(format!("{} does not match the published SHA-256.", zip.display()));
+            }
+            self.log(&format!("{} SHA-256 OK", release.rom.filename), "ok");
+        } else {
+            fs::create_dir_all(zip.parent().unwrap()).map_err(err)?;
+            self.download(&release.rom, &zip)?;
+        }
         for img in &release.images {
             self.download(img, &dir.join(&img.filename))?;
         }

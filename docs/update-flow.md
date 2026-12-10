@@ -56,7 +56,8 @@ A Windows app that runs the same sequence one button at a time, with a live log.
 
 1. Open **Settings** and check the platform-tools folder. The header shows the adb version and warns if it is the known-bad 1.0.39. Set the app folder there if the exe is not in the repo root. Saved settings (`%APPDATA%\Dodge Toolbox\settings.json`) win over `.env`.
 2. Click **Refresh** to see the phone's state (`device`, `sideload`, `fastboot`...), build, kernel and slot.
-3. Run the steps top to bottom, or use **Autorun all steps** from any step. Yellow boxes say what to tap on the phone *before* clicking Run. Steps that reboot or flash ask first, including in autorun. Unlike the script, the Toolbox does not stop when the phone is already on the picked build; it says so in the log.
+3. In **Pick the build**, choose the newest nightly, another one from the dropdown, or **Choose file…** for a ROM zip you already downloaded, then click **Run**. A chosen file must keep its original name and be a nightly the API still lists; it is checked against the published SHA-256 in **Download and verify** and never removed.
+4. Run the steps top to bottom, or use **Autorun all steps** from any step. Yellow boxes say what to tap on the phone *before* clicking Run. Steps that reboot or flash ask first, including in autorun. Unlike the script, the Toolbox does not stop when the phone is already on the picked build; it says so in the log.
 
 **Cancel** stops the running command, download or wait. **Quick actions** has reboot buttons, a box for one-off `adb`/`fastboot` commands, a button that opens `scripts\update-lineage.ps1` in a PowerShell window, and one that opens the data folder. A failed sideload or command shows as failed.
 

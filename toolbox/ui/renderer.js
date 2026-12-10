@@ -4,7 +4,7 @@ const tb = window.toolbox;
 
 // Mirrors scripts/update-lineage.ps1 / the "Manual flash" steps in docs/update-flow.md. `tap` is shown before running; `confirm` asks first; `pause` stops the autorun for a prompt before the step.
 const STEPS = [
-  { id: 'pickBuild', title: 'Pick the build', desc: 'Asks the LineageOS API for the newest nightly (or the date you type).', input: 'Build date yyyyMMdd (blank = newest)' },
+  { id: 'pickBuild', title: 'Pick the build', desc: 'Pick a nightly the LineageOS API lists, or choose a zip you already downloaded. Then press Run.', picker: true },
   { id: 'download', title: 'Download and verify', desc: 'ROM zip, recovery.img, init_boot.img and build-manifest.xml, each SHA-256 checked. Keeps files you already have if they match.' },
   { id: 'extractFox', title: 'Extract OrangeFox', desc: 'Unzips the OrangeFox zip to artifacts\\fox-extract\\ and checks recovery.img is 104857600 bytes.' },
   { id: 'flashLineageRecovery', title: 'Flash LineageOS Recovery', desc: 'adb reboot bootloader → fastboot flash recovery → reboot to recovery.', confirm: 'Reboot to the bootloader and flash LineageOS Recovery?' },
@@ -96,22 +96,14 @@ function renderSteps() {
       tap.textContent = '📱 ' + s.tap;
       li.append(tap);
     }
-    let input;
-    if (s.input) {
-      input = document.createElement('input');
-      input.placeholder = s.input;
-      const row = document.createElement('div');
-      row.className = 'row';
-      row.append(input);
-      li.append(row);
-    }
+    if (s.picker) li.append(buildPicker());
     const result = document.createElement('div');
     result.className = 'result';
     li.append(result);
 
     const run = async () => {
       if (s.confirm && !(await ask(s.title, s.confirm))) return false;
-      const r = await call(s.id, input ? { build: input.value.trim() } : {}, li);
+      const r = await call(s.id, s.picker ? pickedBuild() : {}, li);
       if (!r) return false;
       if (!r.ok) { result.textContent = '✖ ' + r.error; return false; }
       result.textContent = typeof r.result === 'string' ? r.result : describeBuild(r.result);
@@ -122,6 +114,46 @@ function renderSteps() {
     runners.push({ s, li, run });
     $('steps').append(li);
   }
+}
+
+function buildPicker() {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const select = document.createElement('select');
+  select.id = 'build';
+  select.append(new Option('Newest nightly', ''));
+  const browse = document.createElement('button');
+  browse.textContent = 'Choose file…';
+  browse.onclick = async () => {
+    const path = await tb.pick({ folder: false, current: 'artifacts\\lineage' });
+    if (!path) return;
+    select.querySelector('[data-file]')?.remove();
+    const opt = new Option(`File: ${path.split(/[\\/]/).pop()}`, path);
+    opt.dataset.file = '1';
+    select.append(opt);
+    select.value = path;
+  };
+  row.append(select, browse);
+  return row;
+}
+
+// Step 1 arguments: a hand-chosen zip is sent as `file`, a listed nightly as its date.
+function pickedBuild() {
+  const opt = $('build').selectedOptions[0];
+  return opt.dataset.file ? { file: opt.value } : { build: opt.value };
+}
+
+// Fills the dropdown from the API, keeping the current choice.
+async function loadBuilds() {
+  const r = await tb.step('listBuilds');
+  if (!r.ok) return;
+  const select = $('build');
+  const chosen = select.value;
+  const file = select.querySelector('[data-file]');
+  select.replaceChildren(new Option('Newest nightly', ''), ...r.result.map((b) => new Option(`${b.date} (${(b.size / 1e9).toFixed(2)} GB)`, b.date)));
+  if (file) select.append(file);
+  select.value = chosen;
+  if (select.selectedIndex < 0) select.value = '';
 }
 
 // Chains the steps from the chosen one. Phone taps and every `confirm` prompt (reboot, flash, slot switch) are asked at each step, autorun or not; Cancel in a prompt, a failed step or the Cancel button stops the run.
@@ -204,10 +236,17 @@ tb.onProgress((p) => {
   $('ptext').textContent = `${p.label}  ${(p.done / 1e6).toFixed(0)} / ${p.total ? (p.total / 1e6).toFixed(0) : '?'} MB`;
 });
 
-$('refresh').onclick = refresh;
+$('refresh').onclick = () => {
+  refresh();
+  loadBuilds();
+};
 $('autorun').onclick = autorun;
 $('latest').onclick = async () => {
   const r = await call('pickBuild', { build: '' });
+  if (r) {
+    $('build').value = '';
+    loadBuilds();
+  }
   if (r?.ok) log({ text: describeBuild(r.result), kind: r.result.majorChange ? 'err' : 'ok' });
 };
 $('cancel').onclick = () => tb.cancel();
@@ -227,3 +266,4 @@ renderSteps();
 STEPS.forEach((s, i) => $('from').append(new Option(`${i + 1}. ${s.title}`, i)));
 renderSettings();
 refresh();
+loadBuilds();
