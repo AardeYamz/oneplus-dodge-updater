@@ -1,0 +1,30 @@
+name: Version
+
+# The version rule (CLAUDE.md): tags main's new version vX.Y.Z, and commits the next minor version on each open PR that
+# changes code or dependencies, Dependabot's included. The commit is pushed with a one-hour App token from the token broker
+# (AardeYamz/infra-token-broker, grant version-bump, repo variable BROKER_URL), so it starts the PR's checks.
+# workflow_run runs main's copy of this file and nothing from a PR. A Dependabot auto-merge starts no push runs, so its
+# end is what tags that merge. Shared logic: AardeYamz/infra-workflows version-bump-broker.yml.
+on: # zizmor: ignore[dangerous-triggers]
+  workflow_run:
+    workflows: [Build, Dependabot auto-merge]
+    types: [requested, completed]
+
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  version:
+    permissions:
+      contents: write       # pushes the tags
+      pull-requests: read   # lists the open PRs
+      id-token: write       # proves to the broker which repo and workflow this is
+    uses: AardeYamz/infra-workflows/.github/workflows/version-bump-broker.yml@f946ed4155b842ab507d8ed777360a543d35887e # v1.18.0
+    with:
+      broker-url: ${{ vars.BROKER_URL }}
+      manifest: toolbox/Cargo.toml
+      lock: toolbox/Cargo.lock
+      code-paths: ^(toolbox/(src|ui|capabilities)/|toolbox/(build\.rs|fetch-theme\.js|tauri\.conf\.json)$|scripts/)

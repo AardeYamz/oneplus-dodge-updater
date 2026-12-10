@@ -32,6 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2   # the version check compares the PR's merge commit with its base
       - name: Install Tauri system libraries
         if: runner.os == 'Linux' && !vars.RUNNER
         run: |
@@ -69,3 +70,13 @@ jobs:
           path: toolbox/target/fast/${{ matrix.exe }}
           # main builds are the only download of the Toolbox (no releases), so keep them a month; PR builds only a few days.
           retention-days: ${{ github.event_name == 'push' && 30 || 3 }}
+      # The version rule (CLAUDE.md), last so that a missing bump still shows the test results. In this job because it is a
+      # required check. The Version workflow commits the bump.
+      - name: Check the version was bumped
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        uses: AardeYamz/infra-workflows/version-bump@f946ed4155b842ab507d8ed777360a543d35887e # v1.18.0
+        with:
+          mode: check
+          manifest: toolbox/Cargo.toml
+          lock: toolbox/Cargo.lock
+          code-paths: ^(toolbox/(src|ui|capabilities)/|toolbox/(build\.rs|fetch-theme\.js|tauri\.conf\.json)$|scripts/)
