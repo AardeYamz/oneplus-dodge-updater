@@ -114,6 +114,10 @@ impl Toolbox {
         };
         let arg = |k: &str| args[k].as_str().unwrap_or_default().to_string();
         let timed = _busy.is_some();
+        if timed {
+            self.rotate_log();
+            self.log(&format!("--- step {name} ---"), "info");
+        }
         let started = Instant::now();
         let r = match name {
             "status" => Ok(self.status()),

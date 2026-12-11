@@ -3,6 +3,8 @@
 use crate::toolbox::Toolbox;
 use serde_json::{json, Value};
 use std::{
+    fs,
+    io::Write,
     path::PathBuf,
     process::{Command, Stdio},
 };
@@ -13,8 +15,27 @@ const DETACHED_PROCESS: u32 = 0x0000_0008;
 
 impl Toolbox {
     /// One `log` event for the page. `proc::run` batches this: a step can produce a lot of output.
+    /// The same text is appended to artifacts\log.txt, so the record outlives the window and any trimming of the pane.
     pub(crate) fn log(&self, text: &str, kind: &str) {
         let _ = self.app.emit("log", json!({ "text": text, "kind": kind }));
+        let file = self.artifact(&["log.txt"]);
+        if let Some(dir) = file.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&file) {
+            let _ = f.write_all(text.as_bytes());
+            if !text.ends_with('\n') {
+                let _ = f.write_all(b"\n");
+            }
+        }
+    }
+
+    /// Keep log.txt to about 8 MB: rename it before a new run writes more.
+    pub(crate) fn rotate_log(&self) {
+        let file = self.artifact(&["log.txt"]);
+        if fs::metadata(&file).is_ok_and(|m| m.len() > 8 * 1024 * 1024) {
+            let _ = fs::rename(&file, self.artifact(&["log.1.txt"]));
+        }
     }
 
     pub(crate) fn progress(&self, p: Value) {
