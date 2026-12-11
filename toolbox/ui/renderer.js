@@ -27,10 +27,10 @@ const SETTINGS = [
 ];
 
 // Themed replacement for window.confirm(): resolves true on OK, false on Cancel/Esc.
-function ask(title, body, { ok = 'OK', cancel = 'Cancel' } = {}) {
+function ask(title, body, { ok = 'OK', cancel = 'Cancel', cls = '', focusCancel = false } = {}) {
   return new Promise((resolve) => {
     const dlg = document.createElement('dialog');
-    dlg.className = 'ask';
+    dlg.className = `ask ${cls}`;
     const h = document.createElement('h3');
     h.textContent = title;
     const p = document.createElement('p');
@@ -49,7 +49,7 @@ function ask(title, body, { ok = 'OK', cancel = 'Cancel' } = {}) {
     dlg.onclose = () => { dlg.remove(); resolve(dlg.returnValue === 'ok'); };
     document.body.append(dlg);
     dlg.showModal();
-    yes.focus();
+    (focusCancel ? no : yes).focus();
   });
 }
 
@@ -228,6 +228,16 @@ async function renderSettings() {
 }
 
 tb.onLog(log);
+// A flash that is still running: ask whether to stop it. `null` means it ended, so the question goes away.
+tb.onStall(async (p) => {
+  const open = document.querySelector('dialog.stall');
+  if (!p) return open?.close();
+  if (open) return;
+  const body = `The flash has been running for ${p.secs} seconds; it normally takes a few. Check the phone's screen.
+
+Stopping it can leave the partition half written: you then restart the phone into the bootloader and run the step again.`;
+  if (await ask('Flash looks stuck', body, { ok: 'Stop the flash', cancel: 'Keep waiting', cls: 'stall', focusCancel: true })) tb.cancel();
+});
 tb.onProgress((p) => {
   $('progress').hidden = !p;
   if (!p) return;

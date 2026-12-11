@@ -11,6 +11,7 @@
     openRoot: () => invoke('open_root'),
     runScript: () => invoke('run_script'),
     onLog: (fn) => listen('log', (e) => fn(e.payload)),
+    onStall: (fn) => listen('stall', (e) => fn(e.payload)),
     onProgress: (fn) => listen('progress', (e) => fn(e.payload)),
   };
 })();

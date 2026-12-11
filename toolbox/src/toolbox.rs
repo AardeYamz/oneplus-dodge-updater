@@ -23,6 +23,9 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 }
 
 const RECOVERY_SIZE: u64 = 104_857_600;
+// A flash normally takes seconds. The UI offers to stop one still running after the first delay, then again every second.
+const STALL_FIRST: Duration = Duration::from_secs(30);
+const STALL_AGAIN: Duration = Duration::from_secs(120);
 const API: &str = "https://download.lineageos.org/api/v2/devices";
 
 /// Exit code (None when the process was killed or could not report one) and all of its output.
@@ -217,7 +220,14 @@ impl Toolbox {
 
         let mut out = String::new();
         let mut exited_at: Option<Instant> = None;
+        let flashing = !quiet && args.first() == Some(&"flash");
+        let started = Instant::now();
+        let mut warn_after = STALL_FIRST;
         loop {
+            if flashing && exited_at.is_none() && started.elapsed() >= warn_after {
+                let _ = self.app.emit("stall", json!({ "secs": started.elapsed().as_secs() }));
+                warn_after = started.elapsed() + STALL_AGAIN;
+            }
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(chunk) => {
                     let text = String::from_utf8_lossy(&chunk);
@@ -241,6 +251,12 @@ impl Toolbox {
         }
         let child = if quiet { local } else { self.running.lock().unwrap().take() };
         let code = child.and_then(|mut c| c.wait().ok()).and_then(|s| s.code());
+        if flashing {
+            let _ = self.app.emit("stall", Value::Null); // closes the prompt if it is still open
+            if code != Some(0) && self.cancelled.load(SeqCst) {
+                self.log("Flash stopped, so the partition may be half written. Restart the phone into the bootloader (hold Power + Volume Up, then Power + Volume Down) and run this step again before booting that partition.", "err");
+            }
+        }
         Out { code, out }
     }
 
