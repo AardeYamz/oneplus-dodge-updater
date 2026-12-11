@@ -16,13 +16,14 @@ use builds::Target;
 use serde_json::{json, Map, Value};
 use settings::Settings;
 use std::{
+    fs,
     path::PathBuf,
     process::Child,
     sync::{
         atomic::{AtomicBool, Ordering::SeqCst},
         Mutex,
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::AppHandle;
 
@@ -99,6 +100,29 @@ impl Toolbox {
         lock(&self.target).as_ref().map(f).ok_or_else(|| "Pick a build first (step 1).".into())
     }
 
+    /// The step that was running when the app last stopped, if it never reported back.
+    pub(crate) fn interrupted_step(&self) -> Option<String> {
+        let v: Value = serde_json::from_slice(&fs::read(self.artifact(&["last-step.json"])).ok()?).ok()?;
+        v["step"].as_str().map(str::to_string)
+    }
+
+    /// Record (or clear) which step is running, so the next start can say what stopped.
+    pub(crate) fn set_journal(&self, step: Option<&str>) {
+        let file = self.artifact(&["last-step.json"]);
+        match step {
+            Some(name) => {
+                let started = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+                if let Some(dir) = file.parent() {
+                    let _ = fs::create_dir_all(dir);
+                }
+                let _ = fs::write(&file, json!({ "step": name, "started": started }).to_string());
+            }
+            None => {
+                let _ = fs::remove_file(&file);
+            }
+        }
+    }
+
     // --- Steps. Each returns a short result string (or an object) for the UI. ---
     pub fn step(&self, name: &str, args: &Value) -> Value {
         // Status and the build list only read, so they run beside a step. Every other step runs alone: a second one
@@ -114,6 +138,9 @@ impl Toolbox {
         };
         let arg = |k: &str| args[k].as_str().unwrap_or_default().to_string();
         let timed = _busy.is_some();
+        if timed {
+            self.set_journal(Some(name));
+        }
         let started = Instant::now();
         let r = match name {
             "status" => Ok(self.status()),
@@ -134,6 +161,7 @@ impl Toolbox {
             _ => Err(format!("Unknown step: {name}")),
         };
         if timed {
+            self.set_journal(None);
             // The whole step, including waits for the phone. Exit code: 0 ok, 1 failed or cancelled.
             self.record(&format!("step {name}"), started.elapsed(), None, Some(i32::from(r.is_err())));
         }
