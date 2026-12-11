@@ -31,6 +31,29 @@ fn dry_run_value(v: &str) -> bool {
     matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")
 }
 
+/// Every id `step` knows. `toolbox/ui/renderer.js` calls these by name, so a rename here changes the page.
+pub(crate) const STEP_IDS: [&str; 15] = [
+    "status",
+    "listBuilds",
+    "pickBuild",
+    "download",
+    "extractFox",
+    "flashLineageRecovery",
+    "sideloadRom",
+    "sideloadGapps",
+    "waitBoot",
+    "flashFox",
+    "pushInitBoot",
+    "pullAndFlashKsu",
+    "rollbackRoot",
+    "reboot",
+    "custom",
+];
+
+fn known_step(name: &str) -> bool {
+    STEP_IDS.contains(&name)
+}
+
 /// Holds the "a step is running" flag, and frees it when dropped.
 struct Busy<'a>(&'a AtomicBool);
 
@@ -111,6 +134,9 @@ impl Toolbox {
 
     // --- Steps. Each returns a short result string (or an object) for the UI. ---
     pub fn step(&self, name: &str, args: &Value) -> Value {
+        if !known_step(name) {
+            return json!({ "ok": false, "error": format!("Unknown step: {name}") });
+        }
         // Status and the build list only read, so they run beside a step. Every other step runs alone: a second one
         // would clear the first one's Cancel and take over `running`.
         let _busy = if name == "status" || name == "listBuilds" {
@@ -171,6 +197,14 @@ mod tests {
         for off in ["", "false", "0", "no", "off", "nope"] {
             assert!(!dry_run_value(off), "{off} should leave it off");
         }
+    }
+
+    #[test]
+    fn every_listed_step_is_known() {
+        for id in STEP_IDS {
+            assert!(known_step(id), "{id} is listed but not handled");
+        }
+        assert!(!known_step("nope"));
     }
 
     #[test]
