@@ -242,6 +242,7 @@ fn append_row(file: &Path, row: &str) -> std::io::Result<()> {
     f.write_all(row.as_bytes())
 }
 
+
 /// Turn a finished child into its output, or an error naming the exit code and the last line it printed (the log has
 /// the rest, but the step's error line is what the user reads).
 pub fn must(r: Out) -> R<String> {
@@ -269,5 +270,17 @@ mod tests {
         assert_eq!(percent("(~100%)"), Some(100));
         assert_eq!(percent("Total xfer: 1.00x\n"), None);
         assert_eq!(percent("(~250%)"), None);
+    }
+
+    #[test]
+    fn timings_csv_gets_one_header_and_one_row_per_call() {
+        let file = std::env::temp_dir().join(format!("dodge-timings-{}.csv", std::process::id()));
+        let _ = fs::remove_file(&file);
+        append_row(&file, "1,\"fastboot flash recovery recovery.img\",2.0,,0\n").unwrap();
+        append_row(&file, "2,\"adb sideload x.zip\",3.0,1.5,1\n").unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert_eq!(text.matches("unix_time,action,seconds,longest_silence_seconds,exit_code").count(), 1);
+        assert_eq!(text.lines().count(), 3);
+        let _ = fs::remove_file(&file);
     }
 }
