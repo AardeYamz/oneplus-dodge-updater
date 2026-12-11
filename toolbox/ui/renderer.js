@@ -228,15 +228,19 @@ async function renderSettings() {
 }
 
 tb.onLog(log);
-// A flash that is still running: ask whether to stop it. `null` means it ended, so the question goes away.
+// A flash or sideload that looks stuck: ask whether to stop it. `null` means it ended or moved, so the question goes away.
 tb.onStall(async (p) => {
   const open = document.querySelector('dialog.stall');
   if (!p) return open?.close();
   if (open) return;
-  const body = `The flash has been running for ${p.secs} seconds; it normally takes a few. Check the phone's screen.
+  const [title, body, ok] = p.kind === 'sideload'
+    ? ['Sideload looks stuck', `No new output for ${p.secs} seconds. Waiting near 47% while the phone installs is normal, so check the phone's screen first.
 
-Stopping it can leave the partition half written: you then restart the phone into the bootloader and run the step again.`;
-  if (await ask('Flash looks stuck', body, { ok: 'Stop the flash', cancel: 'Keep waiting', cls: 'stall', focusCancel: true })) tb.cancel();
+Stopping it means running this step again.`, 'Stop the sideload']
+    : ['Flash looks stuck', `The flash has been running for ${p.secs} seconds; it normally takes a few. Check the phone's screen.
+
+Stopping it can leave the partition half written: you then restart the phone into the bootloader and run the step again.`, 'Stop the flash'];
+  if (await ask(title, body, { ok, cancel: 'Keep waiting', cls: 'stall', focusCancel: true })) tb.cancel();
 });
 tb.onProgress((p) => {
   $('progress').hidden = !p;
