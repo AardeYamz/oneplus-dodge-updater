@@ -53,6 +53,11 @@ jobs:
           workspaces: toolbox
       - name: Test
         run: cargo test --manifest-path toolbox/Cargo.toml --profile fast
+      # A warning fails the build here, so new ones cannot pile up unnoticed.
+      - name: Clippy
+        run: |
+          rustup component add clippy
+          cargo clippy --manifest-path toolbox/Cargo.toml --all-targets --profile fast -- -D warnings
       - name: Build
         run: cargo build --manifest-path toolbox/Cargo.toml --profile fast
       # The script helpers run against stub adb/fastboot; PowerShell 7 on both OSes, Windows PowerShell 5.1 as well on Windows.
