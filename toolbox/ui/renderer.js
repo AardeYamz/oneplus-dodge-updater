@@ -184,7 +184,8 @@ async function autorun() {
 function describeBuild(b) {
   const gb = (b.size / 1e9).toFixed(2);
   let text = `Target ${b.filename} (${gb} GB). Installed: ${b.current || 'phone not in adb'}.`;
-  if (b.current && b.current.includes(b.filename.match(/lineage-([\d.]+-\d{8})/)[1])) text += ' Already on this build.';
+  const date = b.filename.match(/lineage-([\d.]+-\d{8})/)?.[1]; // a name this pattern does not know just loses the hint
+  if (b.current && date && b.current.includes(date)) text += ' Already on this build.';
   if (b.majorChange) text += ' ⚠ Major version change: check the wiki for a required wipe and back up first.';
   return text;
 }
