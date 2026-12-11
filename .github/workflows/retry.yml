@@ -15,6 +15,19 @@ jobs:
   retry:
     permissions:
       actions: write   # re-runs the failed jobs
-    uses: AardeYamz/infra-workflows/.github/workflows/retry-failed.yml@89d412ce5ee737921603d8faee7488c982f7b606 # v1.5.15
+    uses: AardeYamz/infra-workflows/.github/workflows/retry-failed.yml@0df757618679b23140c0d4b72b92c3f3aaa006fa # v1.21.0
     with:
       max-attempts: 3
+      rerun: false   # the rerun job does it, with a broker token
+
+  # Re-runs with a one-hour App token from the token broker (AardeYamz/infra-token-broker, repo variable BROKER_URL), so a
+  # re-run that fails again starts this workflow again. Without a token from the broker it uses GITHUB_TOKEN, as before.
+  rerun:
+    needs: retry
+    if: needs.retry.outputs.rerun == 'true'
+    permissions:
+      actions: write    # re-runs the failed jobs, when the broker gives no token
+      id-token: write   # proves to the broker which repo and workflow this is
+    uses: AardeYamz/infra-workflows/.github/workflows/retry-broker.yml@0df757618679b23140c0d4b72b92c3f3aaa006fa # v1.21.0
+    with:
+      broker-url: ${{ vars.BROKER_URL }}

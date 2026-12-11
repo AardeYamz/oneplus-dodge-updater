@@ -1,0 +1,24 @@
+name: Sync PRs
+
+# After a push to main, merges main into every open, behind PR of this repo at once, as the AardeYamz automation App, with a
+# one-hour token from the token broker (AardeYamz/infra-token-broker, repo variable BROKER_URL). A conflicting PR gets one
+# comment; a PR labelled no-sync and Dependabot PRs are skipped. Without a token from the broker it does nothing, and
+# infra-sites' hourly sync covers the PRs as before. Shared logic: AardeYamz/infra-workflows sync-prs-broker.yml.
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: sync-prs
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  sync:
+    permissions:
+      contents: read    # nothing is written with GITHUB_TOKEN
+      id-token: write   # proves to the broker which repo and workflow this is
+    uses: AardeYamz/infra-workflows/.github/workflows/sync-prs-broker.yml@0df757618679b23140c0d4b72b92c3f3aaa006fa # v1.21.0
+    with:
+      broker-url: ${{ vars.BROKER_URL }}

@@ -59,6 +59,7 @@ cd toolbox; cargo run; cd ..                            # Toolbox in dev mode
 pwsh scripts\build-toolbox.ps1                          # portable exe; -Fast, -BumpTheme
 cargo test --manifest-path toolbox/Cargo.toml           # unit tests
 pwsh scripts\test-helpers.ps1                           # script helper tests
+pwsh scripts\clean-caches.ps1                           # list Rust build output; -Apply removes it
 ```
 
 Never run `fastboot -w`, `fastboot erase userdata` or "Format data" unless you mean to wipe the phone.
@@ -74,14 +75,13 @@ Never run `fastboot -w`, `fastboot erase userdata` or "Format data" unless you m
 
 Shared workflows come from [infra-workflows](https://github.com/AardeYamz/infra-workflows), pinned by SHA. Jobs run on GitHub-hosted runners (the Linux build can use a self-hosted one).
 
-`main` is merged into every open PR a few times a day, from a private repo with a one-hour GitHub App token; no key for it is stored here. A PR that conflicts gets a comment. Add the `no-sync` label to opt a PR out. Fork and Dependabot PRs are skipped.
+`main` is merged into every open PR a few times a day, from infra-sites with a one-hour GitHub App token; no key for it is stored here. A PR that conflicts gets a comment. Add the `no-sync` label to opt a PR out. Fork and Dependabot PRs are skipped.
 
 ## Docs
 
 - [docs/update-flow.md](docs/update-flow.md): the update step by step, using the Toolbox, flashing by hand and known issues.
 - Script parameters and behaviour: `Get-Help .\scripts\update-lineage.ps1 -Full` (same for `build-toolbox.ps1`).
 - [LineageOS dodge wiki](https://wiki.lineageos.org/devices/dodge/): [install](https://wiki.lineageos.org/devices/dodge/install/), [upgrade](https://wiki.lineageos.org/devices/dodge/upgrade/), [nightlies](https://download.lineageos.org/devices/dodge/builds).
-- [docs/audit-findings-2026-11-09.md](docs/audit-findings-2026-11-09.md): audit work list.
 - [docs/review-2026-12-01-perf-quality.md](docs/review-2026-12-01-perf-quality.md): performance and code quality review, with the measured numbers and the open issues.
 
 ## License

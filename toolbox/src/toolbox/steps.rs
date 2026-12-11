@@ -2,7 +2,7 @@
 use crate::parse;
 use crate::toolbox::proc::must;
 use crate::toolbox::Toolbox;
-use crate::util::{err, file_name, path_str, size_is, R};
+use crate::util::{err, file_name, lock, path_str, size_is, R};
 use serde_json::{json, Value};
 use std::fs;
 
@@ -23,8 +23,8 @@ impl Toolbox {
         info
     }
 
-    pub(crate) fn pick_build(&self, build: &str) -> R<Value> {
-        let t = self.latest(build)?;
+    pub(crate) fn pick_build(&self, build: &str, file: &str) -> R<Value> {
+        let t = self.latest(build, file)?;
         let current = if self.device_state() == "device" { self.prop("ro.lineage.version") } else { String::new() };
         let major = t["major"].as_str().unwrap_or_default();
         let major_change = !current.is_empty() && !current.starts_with(&format!("{major}."));
@@ -32,12 +32,20 @@ impl Toolbox {
     }
 
     pub(crate) fn step_download(&self) -> R<&'static str> {
-        let (release, dir, zip) = self.need_target(|t| (t.release.clone(), t.dir.clone(), t.zip.clone()))?;
+        let (release, dir, zip, local_zip) = self.need_target(|t| (t.release.clone(), t.dir.clone(), t.zip.clone(), t.local_zip))?;
         fs::create_dir_all(&dir).map_err(err)?;
-        if let Some(parent) = zip.parent() {
-            fs::create_dir_all(parent).map_err(err)?;
+        if local_zip {
+            self.log(&format!("Checking {}...", zip.display()), "info");
+            if self.sha256(&zip)? != release.rom.sha256 {
+                return Err(format!("{} does not match the published SHA-256.", zip.display()));
+            }
+            self.log(&format!("{} SHA-256 OK", release.rom.filename), "ok");
+        } else {
+            if let Some(parent) = zip.parent() {
+                fs::create_dir_all(parent).map_err(err)?;
+            }
+            self.download(&release.rom, &zip)?;
         }
-        self.download(&release.rom, &zip)?;
         for img in &release.images {
             self.download(img, &dir.join(&img.filename))?;
         }
@@ -114,7 +122,7 @@ impl Toolbox {
         // Phone clock before the push: the patched image must be written after this.
         let now: u64 = must(self.adb(&["shell", "date", "+%s"], true))?.trim().parse().map_err(|_| "Could not read the phone's clock.")?;
         must(self.adb(&["push", &path_str(&img), &format!("/sdcard/Download/init_boot_{date}.img")], false))?;
-        if let Some(t) = self.target.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if let Some(t) = lock(&self.target).as_mut() {
             t.pushed_at = Some(now);
         }
         let kernel = self.adb(&["shell", "uname", "-r"], true).out.trim().to_string();

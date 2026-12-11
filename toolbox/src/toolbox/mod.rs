@@ -22,9 +22,24 @@ use std::{
         atomic::{AtomicBool, Ordering::SeqCst},
         Mutex,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::AppHandle;
+
+/// Holds the "a step is running" flag, and frees it when dropped.
+struct Busy<'a>(&'a AtomicBool);
+
+impl<'a> Busy<'a> {
+    fn claim(flag: &'a AtomicBool) -> Option<Self> {
+        (!flag.swap(true, SeqCst)).then(|| Busy(flag))
+    }
+}
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, SeqCst);
+    }
+}
 
 pub struct Toolbox {
     pub(crate) app: AppHandle,
@@ -32,6 +47,7 @@ pub struct Toolbox {
     pub(crate) target: Mutex<Option<Target>>, // the build picked in step 1, shared by the later steps
     pub(crate) running: Mutex<Option<Child>>, // the child process currently streaming to the log
     pub(crate) cancelled: AtomicBool,         // set by Cancel; checked by the wait loops and downloads
+    busy: AtomicBool,                         // a step is running; see `Busy`
     pub(crate) http: ureq::Agent,
 }
 
@@ -52,6 +68,7 @@ impl Toolbox {
             target: Mutex::new(None),
             running: Mutex::new(None),
             cancelled: AtomicBool::new(false),
+            busy: AtomicBool::new(false),
             http: http.build().into(),
         }
     }
@@ -84,13 +101,24 @@ impl Toolbox {
 
     // --- Steps. Each returns a short result string (or an object) for the UI. ---
     pub fn step(&self, name: &str, args: &Value) -> Value {
-        if name != "status" {
+        // Status and the build list only read, so they run beside a step. Every other step runs alone: a second one
+        // would clear the first one's Cancel and take over `running`.
+        let _busy = if name == "status" || name == "listBuilds" {
+            None
+        } else {
+            let Some(busy) = Busy::claim(&self.busy) else {
+                return json!({ "ok": false, "error": "busy" });
+            };
             self.cancelled.store(false, SeqCst);
-        }
+            Some(busy)
+        };
         let arg = |k: &str| args[k].as_str().unwrap_or_default().to_string();
+        let timed = _busy.is_some();
+        let started = Instant::now();
         let r = match name {
             "status" => Ok(self.status()),
-            "pickBuild" => self.pick_build(&arg("build")),
+            "listBuilds" => self.list_builds(),
+            "pickBuild" => self.pick_build(&arg("build"), &arg("file")),
             "download" => self.step_download().map(Value::from),
             "extractFox" => self.extract_fox().map(Value::from),
             "flashLineageRecovery" => self.flash_lineage_recovery().map(Value::from),
@@ -105,6 +133,10 @@ impl Toolbox {
             "custom" => self.custom(&arg("line")).map(Value::from),
             _ => Err(format!("Unknown step: {name}")),
         };
+        if timed {
+            // The whole step, including waits for the phone. Exit code: 0 ok, 1 failed or cancelled.
+            self.record(&format!("step {name}"), started.elapsed(), None, Some(i32::from(r.is_err())));
+        }
         match r {
             Ok(result) => json!({ "ok": true, "result": result }),
             Err(e) => {
@@ -113,5 +145,21 @@ impl Toolbox {
                 json!({ "ok": false, "error": e })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::thread;
+
+    #[test]
+    fn only_one_step_runs_at_a_time() {
+        let flag = AtomicBool::new(false);
+        let first = Busy::claim(&flag);
+        assert!(first.is_some());
+        thread::scope(|s| assert!(s.spawn(|| Busy::claim(&flag).is_none()).join().unwrap()));
+        drop(first);
+        assert!(Busy::claim(&flag).is_some());
     }
 }

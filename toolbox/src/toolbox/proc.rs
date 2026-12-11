@@ -1,14 +1,17 @@
 //! Running adb/fastboot: one child at a time, its output streamed to the page, and Cancel able to kill it.
 use crate::toolbox::Toolbox;
-use crate::util::{decode, lock, R};
+use crate::util::{decode, file_name, lock, R};
+use serde_json::{json, Value};
 use std::{
-    io::Read,
+    fs,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{atomic::Ordering::SeqCst, mpsc},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use tauri::Emitter;
 
 /// Exit code (None when the process was killed or could not report one) and all of its output.
 pub struct Out {
@@ -25,6 +28,10 @@ const LOG_FLUSH: Duration = Duration::from_millis(50);
 const LOG_FLUSH_BYTES: usize = 16 * 1024;
 /// Once the child has exited, stop reading a pipe it left open (a daemon it started inherited it) after this long.
 const PIPE_DRAIN: Duration = Duration::from_millis(500);
+// The UI offers to stop a command that looks stuck. A flash normally takes seconds, so it is timed from its start. A sideload
+// takes minutes and sits silent near 47% while the phone installs, so it is timed from its last output.
+const FLASH_STALL: Duration = Duration::from_secs(30);
+const STALL_AGAIN: Duration = Duration::from_secs(120); // also the sideload's first delay
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -89,7 +96,16 @@ impl Toolbox {
         let mut pending = String::new(); // log text not yet sent to the page
         let mut last_flush = Instant::now();
         let mut exited_at: Option<Instant> = None;
+        let watch = args.first().copied().filter(|a| !quiet && matches!(*a, "flash" | "sideload"));
+        let started = Instant::now();
+        let mut since = started;
+        let (mut last_output, mut longest_silence) = (started, Duration::ZERO);
+        let mut warn_after = if watch == Some("flash") { FLASH_STALL } else { STALL_AGAIN };
         loop {
+            if let Some(kind) = watch.filter(|_| exited_at.is_none() && since.elapsed() >= warn_after) {
+                let _ = self.app.emit("stall", json!({ "kind": kind, "secs": since.elapsed().as_secs() }));
+                warn_after = since.elapsed() + STALL_AGAIN;
+            }
             let chunk = match rx.recv_timeout(POLL) {
                 Ok(chunk) => Some(chunk),
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -111,6 +127,13 @@ impl Toolbox {
                 let text = decode(&mut carry, &chunk);
                 out.push_str(&text);
                 pending.push_str(&text);
+                longest_silence = longest_silence.max(last_output.elapsed());
+                last_output = Instant::now();
+                if watch == Some("sideload") {
+                    since = Instant::now();
+                    warn_after = STALL_AGAIN;
+                    let _ = self.app.emit("stall", Value::Null); // it moved again
+                }
             }
             // One IPC event per 50 ms or 16 KiB instead of one per read: adb/fastboot can print enough for the
             // WebView to spend more time on log nodes than the step takes.
@@ -133,7 +156,34 @@ impl Toolbox {
         }
         let child = if quiet { local } else { lock(&self.running).take() };
         let code = child.and_then(|mut c| c.wait().ok()).and_then(|s| s.code());
+        if let Some(kind) = watch {
+            let _ = self.app.emit("stall", Value::Null); // closes the prompt if it is still open
+            if kind == "flash" && code != Some(0) && self.cancelled.load(SeqCst) {
+                self.log("Flash stopped, so the partition may be half written. Restart the phone into the bootloader (hold Power + Volume Up, then Power + Volume Down) and run this step again before booting that partition.", "err");
+            }
+        }
+        if !quiet {
+            let longest_silence = longest_silence.max(last_output.elapsed());
+            let base = cmd.file_stem().unwrap_or_default().to_string_lossy();
+            let target = args.last().map(|a| file_name(Path::new(a))).unwrap_or_default();
+            let what = format!("{base} {} {target}", args.first().unwrap_or(&""));
+            self.record(&what, started.elapsed(), Some(longest_silence), code);
+        }
         Out { code, out }
+    }
+
+    /// Log how long something took and append it to artifacts\timings.csv, which is what the stall delays are tuned from.
+    pub(crate) fn record(&self, what: &str, took: Duration, silence: Option<Duration>, code: Option<i32>) {
+        let secs = |d: Duration| format!("{:.1}", d.as_secs_f64());
+        let silence = silence.map(secs).unwrap_or_default();
+        let note = if silence.is_empty() { String::new() } else { format!(" (longest silence {silence}s)") };
+        self.log(&format!("{what} took {}s{note}", secs(took)), "info");
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let code = code.map(|c| c.to_string()).unwrap_or_default();
+        let row = format!("{now},\"{}\",{},{silence},{code}\n", what.replace('"', "'"), secs(took));
+        if let Err(e) = append_row(&self.artifact(&["timings.csv"]), &row) {
+            self.log(&format!("Could not write timings.csv: {e}"), "err");
+        }
     }
 
     pub(crate) fn adb(&self, args: &[&str], quiet: bool) -> Out {
@@ -162,6 +212,19 @@ impl Toolbox {
             thread::sleep(Duration::from_millis(100));
         }
     }
+}
+
+/// Append a row to the timings CSV, writing the header first if the file is new.
+fn append_row(file: &Path, row: &str) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let new = !file.exists();
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(file)?;
+    if new {
+        f.write_all(b"unix_time,action,seconds,longest_silence_seconds,exit_code\n")?;
+    }
+    f.write_all(row.as_bytes())
 }
 
 /// Turn a finished child into its output, or an error naming the exit code and the last line it printed (the log has
