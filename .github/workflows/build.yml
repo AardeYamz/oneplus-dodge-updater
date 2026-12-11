@@ -53,6 +53,11 @@ jobs:
           workspaces: toolbox
       - name: Test
         run: cargo test --manifest-path toolbox/Cargo.toml --profile fast
+      # A warning fails the build here, so new ones cannot pile up unnoticed.
+      - name: Clippy
+        run: |
+          rustup component add clippy
+          cargo clippy --manifest-path toolbox/Cargo.toml --all-targets --profile fast -- -D warnings
       - name: Build
         run: cargo build --manifest-path toolbox/Cargo.toml --profile fast
       # The script helpers run against stub adb/fastboot; PowerShell 7 on both OSes, Windows PowerShell 5.1 as well on Windows.
@@ -74,7 +79,7 @@ jobs:
       # required check. The Version workflow commits the bump.
       - name: Check the version was bumped
         if: runner.os == 'Linux' && github.event_name == 'pull_request'
-        uses: AardeYamz/infra-workflows/version-bump-cargo@0df757618679b23140c0d4b72b92c3f3aaa006fa # v1.21.0
+        uses: AardeYamz/infra-workflows/version-bump-cargo@b2b298b59582d4bd6e9986a5d5f49b6ddd552eb8 # v1.21.3
         with:
           mode: check
           manifest: toolbox/Cargo.toml
