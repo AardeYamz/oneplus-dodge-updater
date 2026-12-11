@@ -203,7 +203,7 @@ pub fn env_line(line: &str) -> Option<(String, String)> {
         return None;
     }
     let v = v.trim();
-    let unq = [b'"', b'\''].iter().find_map(|&q| {
+    let unq = b"\"'".iter().find_map(|&q| {
         let b = v.as_bytes();
         (b.len() >= 2 && b[0] == q && b[b.len() - 1] == q).then(|| &v[1..v.len() - 1])
     });
