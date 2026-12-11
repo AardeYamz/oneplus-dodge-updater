@@ -59,7 +59,7 @@ A Windows app that runs the same sequence one button at a time, with a live log.
 3. In **Pick the build**, choose the newest nightly, another one from the dropdown, or **Choose file…** for a ROM zip you already downloaded, then click **Run**. A chosen file must keep its original name and be a nightly the API still lists; it is checked against the published SHA-256 in **Download and verify** and never removed.
 4. Run the steps top to bottom, or use **Autorun all steps** from any step. Yellow boxes say what to tap on the phone *before* clicking Run. Steps that reboot or flash ask first, including in autorun. Unlike the script, the Toolbox does not stop when the phone is already on the picked build; it says so in the log.
 
-**Cancel** stops the running command, download or wait. **Quick actions** has reboot buttons, a box for one-off `adb`/`fastboot` commands, a button that opens `scripts\update-lineage.ps1` in a PowerShell window, and one that opens the data folder. A failed sideload or command shows as failed.
+**Cancel** stops the running command, download or wait. A `fastboot flash` still running after 30 seconds asks whether to stop it, as does an `adb sideload` with no new output for 2 minutes; both ask again every 2 minutes if you keep waiting. Every command and step logs how long it took and appends it to `artifacts	imings.csv` in the data folder, with the longest gap in its output, to tune those delays from. **Quick actions** has reboot buttons, a box for one-off `adb`/`fastboot` commands, a button that opens `scripts\update-lineage.ps1` in a PowerShell window, and one that opens the data folder. A failed sideload or command shows as failed.
 
 The command box runs only these, and refuses everything else, including options such as `-s`:
 
