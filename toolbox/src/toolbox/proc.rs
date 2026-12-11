@@ -133,6 +133,11 @@ impl Toolbox {
                     since = Instant::now();
                     warn_after = STALL_AGAIN;
                     let _ = self.app.emit("stall", Value::Null); // it moved again
+                    // `adb sideload` prints "serving: 'x.zip' (~47%)"; show that instead of an empty bar.
+                    if let Some(done) = percent(&text) {
+                        let label = args.last().map(|a| file_name(Path::new(a))).unwrap_or_default();
+                        self.progress(json!({ "label": label, "done": done, "total": 100 }));
+                    }
                 }
             }
             // One IPC event per 50 ms or 16 KiB instead of one per read: adb/fastboot can print enough for the
@@ -158,6 +163,9 @@ impl Toolbox {
         let code = child.and_then(|mut c| c.wait().ok()).and_then(|s| s.code());
         if let Some(kind) = watch {
             let _ = self.app.emit("stall", Value::Null); // closes the prompt if it is still open
+            if kind == "sideload" {
+                self.progress(Value::Null);
+            }
             if kind == "flash" && code != Some(0) && self.cancelled.load(SeqCst) {
                 self.log("Flash stopped, so the partition may be half written. Restart the phone into the bootloader (hold Power + Volume Up, then Power + Volume Down) and run this step again before booting that partition.", "err");
             }
@@ -214,6 +222,13 @@ impl Toolbox {
     }
 }
 
+/// The last `NN%` in `text`: what `adb sideload` prints while it sends. `None` when there is no percentage.
+fn percent(text: &str) -> Option<u64> {
+    let end = text.rfind('%')?;
+    let digits: String = text[..end].trim_end().chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect();
+    digits.parse().ok().filter(|p| *p <= 100)
+}
+
 /// Append a row to the timings CSV, writing the header first if the file is new.
 fn append_row(file: &Path, row: &str) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
@@ -240,5 +255,19 @@ pub fn must(r: Out) -> R<String> {
     match r.out.lines().map(str::trim).rfind(|l| !l.is_empty()) {
         Some(last) => Err(format!("{why} Last output: {last}")),
         None => Err(why),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_percentage_from_sideload_output() {
+        assert_eq!(percent("serving: 'x.zip'  (~47%)"), Some(47));
+        assert_eq!(percent("47%"), Some(47));
+        assert_eq!(percent("(~100%)"), Some(100));
+        assert_eq!(percent("Total xfer: 1.00x\n"), None);
+        assert_eq!(percent("(~250%)"), None);
     }
 }
