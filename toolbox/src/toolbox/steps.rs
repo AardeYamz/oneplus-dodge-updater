@@ -1,13 +1,38 @@
 //! One function per step id in ui/renderer.js: the manual flash flow from docs/update-flow.md.
 use crate::parse;
+use crate::toolbox::fetch::free_space;
 use crate::toolbox::proc::must;
 use crate::toolbox::Toolbox;
 use crate::util::{err, file_name, lock, path_str, size_is, R};
 use serde_json::{json, Value};
-use std::fs;
+use std::{fs, path::Path};
 
 /// recovery.img is a fixed-size partition image; a short one means a bad download or a bad OrangeFox zip.
 const RECOVERY_SIZE: u64 = 104_857_600;
+
+/// Room kept free besides the ROM and images, so a write does not fill the volume to the last byte.
+const SPACE_MARGIN: u64 = 256 * 1024 * 1024;
+
+fn human(n: u64) -> String {
+    if n >= 1_000_000_000 {
+        format!("{:.1} GB", n as f64 / 1e9)
+    } else {
+        format!("{} MB", n.div_ceil(1_000_000))
+    }
+}
+
+/// `None` when `free` covers the part of `need` that is not on disk yet, plus the spare. Pure, so it has tests.
+fn space_problem(dir: &Path, need: u64, present: u64, free: u64) -> Option<String> {
+    let missing = need.saturating_sub(present).saturating_add(SPACE_MARGIN);
+    (free < missing).then(|| {
+        format!(
+            "Not enough room in {}: {} free, {} needed for the ROM and images (including a 256 MB spare). Free some space, or set dataRoot to another drive.",
+            dir.display(),
+            human(free),
+            human(missing)
+        )
+    })
+}
 
 impl Toolbox {
     pub(crate) fn status(&self) -> Value {
@@ -50,11 +75,36 @@ impl Toolbox {
         bad
     }
 
+    /// Refuse to start when the data folder cannot hold the ROM plus images. Files already on disk count as held, so
+    /// a finished download passes and only the missing part plus `SPACE_MARGIN` is asked for. There is no free-space
+    /// call on Linux, so the check is skipped there; before a build is picked it asks for the spare only.
+    fn require_space(&self) -> R<()> {
+        let picked = lock(&self.target).as_ref().map(|t| (t.release.clone(), t.dir.clone(), t.zip.clone(), t.local_zip));
+        let mut files = Vec::new();
+        if let Some((release, dir, zip, local_zip)) = picked {
+            if !local_zip {
+                files.push((zip, release.rom.size));
+            }
+            files.extend(release.images.iter().map(|i| (dir.join(&i.filename), i.size)));
+        }
+        let need: u64 = files.iter().map(|(_, size)| *size).sum();
+        let present: u64 = files.iter().filter_map(|(p, _)| fs::metadata(p).ok()).map(|m| m.len()).sum();
+        let folder = self.artifact(&[]);
+        fs::create_dir_all(&folder).map_err(err)?;
+        let Some(free) = free_space(&folder) else { return Ok(()) };
+        if let Some(problem) = space_problem(&folder, need, present, free) {
+            return Err(problem);
+        }
+        self.log(&format!("Disk: {} free, {} still needed.", human(free), human(need.saturating_sub(present))), "info");
+        Ok(())
+    }
+
     pub(crate) fn step_download(&self) -> R<&'static str> {
         let (release, dir, zip, local_zip) = self.need_target(|t| (t.release.clone(), t.dir.clone(), t.zip.clone(), t.local_zip))?;
         for problem in self.preflight() {
             self.log(&format!("Preflight: {problem}"), "err");
         }
+        self.require_space()?;
         fs::create_dir_all(&dir).map_err(err)?;
         if local_zip {
             self.log(&format!("Checking {}...", zip.display()), "info");
@@ -78,6 +128,7 @@ impl Toolbox {
     }
 
     pub(crate) fn extract_fox(&self) -> R<&'static str> {
+        self.require_space()?;
         let zip = self.abs(&self.s("foxZip"));
         if !zip.exists() {
             return Err(format!("Missing {}", zip.display()));
@@ -92,6 +143,7 @@ impl Toolbox {
     }
 
     pub(crate) fn flash_lineage_recovery(&self) -> R<&'static str> {
+        self.require_space()?;
         let img = self.verified_image("recovery.img")?;
         self.to_bootloader()?;
         must(self.fastboot(&["flash", "recovery", &path_str(&img)], false))?;
@@ -100,6 +152,7 @@ impl Toolbox {
     }
 
     pub(crate) fn sideload_rom(&self) -> R<&'static str> {
+        self.require_space()?;
         let zip = self.need_target(|t| t.zip.clone())?;
         self.wait_for("sideload", 180)?;
         self.sideload(&zip)?;
@@ -107,6 +160,7 @@ impl Toolbox {
     }
 
     pub(crate) fn sideload_gapps(&self) -> R<&'static str> {
+        self.require_space()?;
         let zip = self.abs(&self.s("gapps"));
         if !zip.exists() {
             return Err(format!("Missing {}", zip.display()));
@@ -127,6 +181,7 @@ impl Toolbox {
     }
 
     pub(crate) fn flash_fox(&self) -> R<&'static str> {
+        self.require_space()?;
         let img = self.artifact(&["fox-extract", "recovery.img"]);
         if !size_is(&img, RECOVERY_SIZE) {
             return Err(r#"Run "Extract OrangeFox" first."#.into());
@@ -139,6 +194,7 @@ impl Toolbox {
     }
 
     pub(crate) fn push_init_boot(&self) -> R<String> {
+        self.require_space()?;
         let img = self.verified_image("init_boot.img")?;
         let date = self.need_target(|t| t.date.clone())?;
         // Phone clock before the push: the patched image must be written after this.
@@ -155,6 +211,7 @@ impl Toolbox {
     }
 
     pub(crate) fn pull_and_flash_ksu(&self) -> R<&'static str> {
+        self.require_space()?;
         let (date, pushed_at) = self.need_target(|t| (t.date.clone(), t.pushed_at))?;
         let pushed_at = pushed_at.ok_or("Run \"Push init_boot\" first: the patched image must be newer than that push.")?;
         // `stat` fails when the glob matches nothing; an empty listing is reported by newest_patched.
@@ -180,6 +237,7 @@ impl Toolbox {
     }
 
     pub(crate) fn rollback_root(&self) -> R<&'static str> {
+        self.require_space()?;
         let img = self.verified_image("init_boot.img")?;
         self.to_bootloader()?;
         must(self.fastboot(&["flash", "init_boot", &path_str(&img)], false))?;
@@ -211,5 +269,32 @@ impl Toolbox {
         }
         must(r)?;
         Ok("Done.")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn space_check_counts_files_already_on_disk() {
+        let dir = Path::new(r"C:\data\artifacts");
+        let gb = 1_000_000_000;
+        // Nothing downloaded yet: the whole ROM plus images must fit.
+        assert!(space_problem(dir, 8 * gb, 0, 2 * gb).unwrap().starts_with("Not enough room"));
+        assert!(space_problem(dir, 8 * gb, 0, 9 * gb).is_none());
+        // Everything is on disk: only the spare is asked for.
+        assert!(space_problem(dir, 8 * gb, 8 * gb, 300 * 1024 * 1024).is_none());
+        assert!(space_problem(dir, 8 * gb, 8 * gb, 10 * 1024 * 1024).is_some());
+        // Half is on disk: the missing half plus the spare is asked for.
+        assert!(space_problem(dir, 8 * gb, 7 * gb, 1_300_000_000).is_none());
+        assert!(space_problem(dir, 8 * gb, 7 * gb, 1_200_000_000).is_some());
+    }
+
+    #[test]
+    fn sizes_read_as_gb_and_mb() {
+        assert_eq!(human(6_900_000_000), "6.9 GB");
+        assert_eq!(human(12_000_000), "12 MB");
+        assert_eq!(human(1), "1 MB");
     }
 }
