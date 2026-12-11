@@ -6,6 +6,10 @@
 use sha2::{Digest, Sha256};
 use std::{env, fs, io::Read, path::Path};
 
+// The same hex encoder the app uses, so a hash is spelled one way in both places.
+#[path = "src/hash.rs"]
+mod hash;
+
 const BASE: &str = "https://theme.yannislam.org";
 const FILES: [&str; 3] = ["yl-theme.css", "yl-theme.js", "favicon.svg"];
 // Used when favicon.svg is not there (DODGE_SKIP_THEME), so the build still has an icon.
@@ -33,7 +37,7 @@ fn main() {
 }
 
 fn sha256(data: &[u8]) -> String {
-    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    hash::hex(Sha256::digest(data).as_slice())
 }
 
 fn fetch_pinned(pin: &Path, dir: &Path) -> Result<(), String> {
