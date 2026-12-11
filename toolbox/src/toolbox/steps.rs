@@ -31,8 +31,30 @@ impl Toolbox {
         Ok(json!({ "filename": t["filename"], "size": t["size"], "current": current, "majorChange": major_change }))
     }
 
+    /// What would stop a later step: a tool that does not run, or a zip the flow needs but cannot find.
+    /// These are reported at the start of the long download; they do not block it, because the download needs none of them.
+    fn preflight(&self) -> Vec<String> {
+        let mut bad = Vec::new();
+        let dir = self.s("platformTools");
+        for tool in ["adb", "fastboot"] {
+            if self.run(&self.tool(tool), &["--version"], true).code != Some(0) {
+                bad.push(format!("{tool} does not run (platformTools: {dir})."));
+            }
+        }
+        for (key, label) in [("gapps", "GApps zip"), ("foxZip", "OrangeFox zip")] {
+            let path = self.abs(&self.s(key));
+            if !path.is_file() {
+                bad.push(format!("{label} not found: {}", path.display()));
+            }
+        }
+        bad
+    }
+
     pub(crate) fn step_download(&self) -> R<&'static str> {
         let (release, dir, zip, local_zip) = self.need_target(|t| (t.release.clone(), t.dir.clone(), t.zip.clone(), t.local_zip))?;
+        for problem in self.preflight() {
+            self.log(&format!("Preflight: {problem}"), "err");
+        }
         fs::create_dir_all(&dir).map_err(err)?;
         if local_zip {
             self.log(&format!("Checking {}...", zip.display()), "info");
