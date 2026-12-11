@@ -1,4 +1,4 @@
-# oneplus-dodge-updater
+# OnePlus 13 LineageOS Updater (oneplus-dodge-updater)
 
 [![CI](https://github.com/AardeYamz/oneplus-dodge-updater/actions/workflows/ci.yml/badge.svg)](https://github.com/AardeYamz/oneplus-dodge-updater/actions/workflows/ci.yml)
 [![Build](https://github.com/AardeYamz/oneplus-dodge-updater/actions/workflows/build.yml/badge.svg)](https://github.com/AardeYamz/oneplus-dodge-updater/actions/workflows/build.yml)
