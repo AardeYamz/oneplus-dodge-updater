@@ -2,13 +2,15 @@
 
 Review of `main` at `d954392`, plus the fixes made in the same PR. Fixed items are ticked and were changed in this PR; open items are the work list, one GitHub issue each (see [Filing](#filing)).
 
-Scope read: all of `toolbox/src/`, `toolbox/build.rs`, `toolbox/Cargo.toml`, `toolbox/ui/`, `toolbox/tauri.conf.json`, `.github/workflows/*`, `scripts/*.ps1`, `docs/`. This review does not repeat the open items of [audit-findings-2026-11-09.md](audit-findings-2026-11-09.md) (M5, M6, M7, L1 to L13); where an item here touches one of those it says so.
+Re-checked on 2026-12-11 against `main` at `36b9b81` (the "stuck flash" and build-picker change): `main` was merged into the branch, its new functions moved into the split modules, every open item below still stands, and the line numbers were updated.
+
+Scope read: all of `toolbox/src/`, `toolbox/build.rs`, `toolbox/Cargo.toml`, `toolbox/ui/`, `toolbox/tauri.conf.json`, `.github/workflows/*`, `scripts/*.ps1`, `docs/`. This review does not repeat the open items of the older audit (M5, M6, M7, L1 to L13; its doc was removed from `main`); where an item here touches one of those it says so.
 
 ## What was run, and what was not
 
 Run on Linux x86_64 with rustc 1.100.1:
 
-- `cargo test` over the real sources, 18 tests: `parse` (10), `fetch` (2, moved from `toolbox.rs`), `util` (3, new), `hash` (1, new), `measure` (2, the benchmarks below). All pass.
+- `cargo test` over the real sources, 19 tests: `parse` (10), `fetch` (2, moved from `toolbox.rs`), `util` (3, new), `hash` (1, new), `toolbox` (1, `only_one_step_runs_at_a_time`, new in `main`), `measure` (2, the benchmarks below). All pass.
 - `cargo clippy --all-targets`: one warning left, in `parse.rs` (see Q10). Nothing from the new modules.
 - The two benchmarks below, release profile.
 
@@ -119,7 +121,7 @@ Not run, and why:
 
 ### Q8. `describeBuild` indexes a regex match without a guard
 
-- [ ] Location: `toolbox/ui/renderer.js:155`.
+- [ ] Location: `toolbox/ui/renderer.js:187`.
 - What is wrong: `b.filename.match(/lineage-([\d.]+-\d{8})/)[1]` throws `TypeError: Cannot read properties of null` if the API ever returns a filename that `parse::lineage_version` accepted but this regex does not (the two patterns are not the same). That is an uncaught error in a click handler, so the click does nothing and nothing is logged.
 - Fix: `const m = b.filename.match(...); if (m) ...`, and let the UI show the build without the "Already on this build" hint.
 - Verify: call `describeBuild({ filename: 'lineage-24.0-nightly-dodge.zip', size: 1, current: '' })` in the console.
@@ -133,16 +135,16 @@ Not run, and why:
 
 ### Q10. Nothing runs clippy, and one warning is already there
 
-- [ ] Location: `.github/workflows/build.yml:54-56`; warning at `toolbox/src/parse.rs:191` (`[b'"', b'\'']` can be `b"\"'"`).
+- [ ] Location: `.github/workflows/build.yml:54-56`; warning at `toolbox/src/parse.rs:206` (`[b'"', b'\'']` can be `b"\"'"`).
 - What is wrong: `cargo test` and `cargo build` are the only Rust gates, so clippy findings accumulate unnoticed. Today there is exactly one, and it is cosmetic.
 - Fix: add `cargo clippy --manifest-path toolbox/Cargo.toml --all-targets -- -D warnings` to `build.yml` and fix the one warning first. (`M7` in the older audit asks for `--locked` on the same three commands; do both together.)
 - Verify: the new step fails on a deliberately introduced warning.
 
 ### Q11. The step-name contract is a hand-kept string list
 
-- [ ] Location: `toolbox/src/toolbox/mod.rs:86-107` (`step`), `toolbox/ui/renderer.js:6-18` (`STEPS`).
-- What is wrong: 14 ids exist as a `match` on strings in Rust and as `id` values in the page. A typo in `renderer.js` produces "Unknown step: x" only when the user clicks that step, which after a refactor is exactly the kind of thing that ships.
-- Fix: one `const STEPS: [&str; 14]` in Rust with a unit test that every entry is matched by `step` (call it with each name and assert the error is not "Unknown step"), and a comment in `renderer.js` pointing at it.
+- [ ] Location: `toolbox/src/toolbox/mod.rs:100-135` (`step`), `toolbox/ui/renderer.js:6-15` (`STEPS`).
+- What is wrong: 15 ids exist as a `match` on strings in Rust, and 10 of them as `id` values in the page (the rest are buttons). A typo in `renderer.js` produces "Unknown step: x" only when the user clicks that step, which after a refactor is exactly the kind of thing that ships.
+- Fix: one `const STEPS: [&str; 15]` in Rust with a unit test that every entry is matched by `step` (call it with each name and assert the error is not "Unknown step"), and a comment in `renderer.js` pointing at it.
 - Verify: add a bogus id to the Rust list and see the test fail.
 
 ## Structure
