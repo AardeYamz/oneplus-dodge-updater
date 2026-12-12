@@ -201,6 +201,7 @@ async function refresh() {
   const bits = [s.version, s.kernel && 'kernel ' + s.kernel, s.slot && 'slot ' + s.slot, s.adbVersion].filter(Boolean);
   $('info').textContent = bits.join(' · ');
   if (/1\.0\.39/.test(s.adbVersion)) $('info').textContent += ' ⚠ old adb: set the platform-tools folder in Settings';
+  if (s.lastStep) $('info').textContent += ` ⚠ the last run stopped during ${s.lastStep}; check the phone before you continue`;
 }
 
 async function renderSettings() {
