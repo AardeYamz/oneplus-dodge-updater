@@ -26,6 +26,11 @@ use std::{
 };
 use tauri::AppHandle;
 
+/// How a settings string turns dry run on. Anything else is off, including an empty value.
+fn dry_run_value(v: &str) -> bool {
+    matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")
+}
+
 /// Every id `step` knows. `toolbox/ui/renderer.js` calls these by name, so a rename here changes the page.
 pub(crate) const STEP_IDS: [&str; 15] = [
     "status",
@@ -118,6 +123,11 @@ impl Toolbox {
         self.settings.artifact(parts)
     }
 
+    /// True when the settings say so: print the adb/fastboot commands instead of starting them.
+    pub(crate) fn dry_run(&self) -> bool {
+        dry_run_value(&self.s("dryRun"))
+    }
+
     pub(crate) fn need_target<T>(&self, f: impl FnOnce(&Target) -> T) -> R<T> {
         lock(&self.target).as_ref().map(f).ok_or_else(|| "Pick a build first (step 1).".into())
     }
@@ -182,6 +192,16 @@ impl Toolbox {
 mod tests {
     use super::*;
     use std::thread;
+
+    #[test]
+    fn dry_run_reads_the_setting() {
+        for on in ["true", " TRUE ", "1", "yes", "on"] {
+            assert!(dry_run_value(on), "{on} should turn dry run on");
+        }
+        for off in ["", "false", "0", "no", "off", "nope"] {
+            assert!(!dry_run_value(off), "{off} should leave it off");
+        }
+    }
 
     #[test]
     fn every_listed_step_is_known() {
