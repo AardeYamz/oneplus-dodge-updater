@@ -20,6 +20,9 @@ impl Toolbox {
         }
         let v = self.adb(&["--version"], true);
         info["adbVersion"] = parse::adb_version(&v.out).unwrap_or_else(|| "adb not found".into()).into();
+        if let Some(step) = self.interrupted_step() {
+            info["lastStep"] = step.into();
+        }
         info
     }
 
