@@ -22,6 +22,9 @@ impl Toolbox {
     }
 
     pub(crate) fn wait_for(&self, state: &str, timeout_sec: u64) -> R<()> {
+        if self.dry_run() {
+            return Ok(()); // nothing was started, so there is nothing to wait for
+        }
         self.log(&format!("Waiting for the phone in '{state}' mode..."), "info");
         for _ in 0..timeout_sec / 3 {
             self.check_cancel()?;
@@ -35,6 +38,9 @@ impl Toolbox {
     }
 
     pub(crate) fn wait_boot(&self) -> R<()> {
+        if self.dry_run() {
+            return Ok(()); // the boot is not really happening, so the loop would never end
+        }
         self.wait_for("device", 900)?;
         self.log("Waiting for boot to complete...", "info");
         loop {
@@ -53,6 +59,9 @@ impl Toolbox {
     /// Refuse to continue unless exactly one device is attached and it is a `dodge`. Every flash path goes through
     /// `to_bootloader`, which calls this before it reboots the phone and again once it is in fastboot.
     pub(crate) fn guard_device(&self) -> R<()> {
+        if self.dry_run() {
+            return Ok(()); // the guard is about the phone, and no command reaches it
+        }
         let fastboot = self.device_state() == "fastboot";
         let list = if fastboot { self.fastboot(&["devices"], true) } else { self.adb(&["devices"], true) };
         let n = parse::device_count(&list.out);
