@@ -160,6 +160,28 @@ mod tests {
     }
 
     #[test]
+    fn a_body_that_stops_sending_fails_the_read() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial").unwrap();
+            std::thread::sleep(Duration::from_secs(5)); // then nothing
+        });
+        let config = ureq::Agent::config_builder().timeout_per_read(Some(Duration::from_secs(1))).build();
+        let agent: ureq::Agent = config.into();
+        let res = agent.get(&format!("http://{addr}/x")).call().unwrap();
+        let mut body = res.into_body().into_reader();
+        let mut out = Vec::new();
+        assert!(body.read_to_end(&mut out).is_err(), "a stalled body must not read as success");
+        server.join().unwrap();
+    }
+
+    #[test]
     fn downloads_are_kept_only_when_the_hash_matches() {
         let base = std::env::temp_dir().join(format!("dodge-download-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
