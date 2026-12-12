@@ -2,8 +2,11 @@
 name: Retry failed runs
 
 # Re-runs the failed jobs of a listed workflow when a job was lost with its self-hosted runner (Docker restart, reboot,
-# lost contact), up to 3 attempts with backoff. A real failure is not re-run. Shared logic: AardeYamz/infra-workflows retry-failed.yml.
-# workflow_run runs the default branch's copy of this file and only calls `gh run rerun`; no PR code is checked out.
+# lost contact), up to 3 attempts with backoff.
+# A real failure is not re-run. One job, AardeYamz/infra-workflows retry-broker.yml: it waits, decides, then re-runs with a
+# one-hour App token from the token broker (AardeYamz/infra-token-broker, repo variable BROKER_URL), so a re-run that fails
+# again starts this workflow again. Without a token from the broker it uses GITHUB_TOKEN.
+# workflow_run runs the default branch's copy of this file and only re-runs jobs; no PR code is checked out.
 on: # zizmor: ignore[dangerous-triggers]
   workflow_run:
     workflows: ["CI", "Build"]
@@ -14,20 +17,9 @@ permissions: {}
 jobs:
   retry:
     permissions:
-      actions: write   # re-runs the failed jobs
-    uses: AardeYamz/infra-workflows/.github/workflows/retry-failed.yml@b4b947c39d5176f187eaffec6587e85e3b7664bf # v1.24.1
-    with:
-      max-attempts: 3
-      rerun: false   # the rerun job does it, with a broker token
-
-  # Re-runs with a one-hour App token from the token broker (AardeYamz/infra-token-broker, repo variable BROKER_URL), so a
-  # re-run that fails again starts this workflow again. Without a token from the broker it uses GITHUB_TOKEN, as before.
-  rerun:
-    needs: retry
-    if: needs.retry.outputs.rerun == 'true'
-    permissions:
-      actions: write    # re-runs the failed jobs, when the broker gives no token
+      actions: write    # reads the failed jobs; re-runs them when the broker gives no token
       id-token: write   # proves to the broker which repo and workflow this is
     uses: AardeYamz/infra-workflows/.github/workflows/retry-broker.yml@b4b947c39d5176f187eaffec6587e85e3b7664bf # v1.24.1
     with:
       broker-url: ${{ vars.BROKER_URL }}
+      max-attempts: 3
