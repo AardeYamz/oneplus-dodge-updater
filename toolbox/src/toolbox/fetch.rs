@@ -16,6 +16,28 @@ use std::{
 const HASH_BUF: usize = 1 << 20;
 const COPY_BUF: usize = 1 << 16;
 
+/// Bytes free on the volume that holds `path`, or `None` when there is no way to ask. `path` must exist.
+/// The app runs on Windows and std has no free-space call, so this calls the one Win32 function it needs instead of
+/// adding a crate.
+#[cfg(windows)]
+pub fn free_space(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(dir: *const u16, free: *mut u64, total: *mut u64, total_free: *mut u64) -> i32;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut free = 0u64;
+    // SAFETY: `wide` ends in NUL and the out-pointers are valid for the call.
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (ok != 0).then_some(free)
+}
+
+#[cfg(not(windows))]
+pub fn free_space(_path: &Path) -> Option<u64> {
+    None // Windows-only app: the Linux CI build cannot ask, so the check is skipped there.
+}
+
 impl Toolbox {
     /// Make `out` match the published SHA-256: keep it if it does, otherwise remove it and download it again.
     pub(crate) fn download(&self, f: &RemoteFile, out: &Path) -> R<()> {
@@ -136,6 +158,12 @@ pub fn unzip(zip: &Path, dest: &Path, cancelled: impl Fn() -> R<()>) -> R<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn free_space_is_unknown_off_windows() {
+        assert_eq!(free_space(Path::new(".")), None);
+    }
 
     #[test]
     fn unzip_skips_entries_outside_the_destination() {
