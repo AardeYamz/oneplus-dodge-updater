@@ -48,6 +48,10 @@ impl Toolbox {
             let base = cmd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             self.log(&format!("> {base} {}", args.join(" ")), "cmd");
         }
+        if self.dry_run() {
+            self.log("(dry run: the command was not started)", "info");
+            return Out { code: Some(0), out: String::new() };
+        }
         let mut c = Command::new(cmd);
         c.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]
