@@ -24,6 +24,7 @@ const SETTINGS = [
   ['foxZip', 'OrangeFox zip', false],
   ['device', 'Device codename', null],
   ['kmi', 'KernelSU KMI', null],
+  ['dryRun', 'Dry run: print adb/fastboot commands instead of running them', null],
 ];
 
 // Themed replacement for window.confirm(): resolves true on OK, false on Cancel/Esc.
@@ -212,8 +213,14 @@ async function renderSettings() {
     const row = document.createElement('div');
     row.className = 'row';
     const input = document.createElement('input');
-    input.value = s[key];
-    input.onchange = () => tb.setSettings({ [key]: input.value.trim() });
+    if (key === 'dryRun') {
+      input.type = 'checkbox';
+      input.checked = s[key] === 'true';
+      input.onchange = () => tb.setSettings({ [key]: String(input.checked) });
+    } else {
+      input.value = s[key];
+      input.onchange = () => tb.setSettings({ [key]: input.value.trim() });
+    }
     row.append(input);
     if (folder !== null) {
       const b = document.createElement('button');
