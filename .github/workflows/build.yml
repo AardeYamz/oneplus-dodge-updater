@@ -79,7 +79,7 @@ jobs:
       # required check. The Version workflow commits the bump.
       - name: Check the version was bumped
         if: runner.os == 'Linux' && github.event_name == 'pull_request'
-        uses: AardeYamz/infra-workflows/version-bump-cargo@99bfaa1d8b10aca8fa3a12a8edb8d0f7c8aebf36 # v1.22.2
+        uses: AardeYamz/infra-workflows/version-bump-cargo@7095ca8c83ffbf5da9cadb0566264f7cd1098d7c # v1.23.0
         with:
           mode: check
           manifest: toolbox/Cargo.toml
