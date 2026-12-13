@@ -22,7 +22,7 @@ jobs:
       contents: write       # pushes the tags
       pull-requests: read   # lists the open PRs
       id-token: write       # proves to the broker which repo and workflow this is
-    uses: AardeYamz/infra-workflows/.github/workflows/version-bump-broker.yml@7376f464864a99a18207b3418d5c699d66f741bb # v1.24.6
+    uses: AardeYamz/infra-workflows/.github/workflows/version-bump-broker.yml@b47b37a3c5e5cc7e9782b905c006aea11ce6c636 # v1.24.7
     with:
       broker-url: ${{ vars.BROKER_URL }}
       language: cargo
