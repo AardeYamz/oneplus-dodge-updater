@@ -1,0 +1,6 @@
+# chrono is flagged unmaintained only (no known vulnerability, no fixed version). It is an optional dependency of
+# serde_with that no enabled feature builds: Cargo.lock lists it, `cargo tree -i chrono --target all` finds nothing.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+effectiveUntil = 2027-06-13
+reason = "Unmaintained notice for a crate that is in Cargo.lock but not compiled into the toolbox"
