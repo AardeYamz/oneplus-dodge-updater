@@ -120,7 +120,7 @@ function renderSteps() {
 
 function buildPicker() {
   const row = document.createElement('div');
-  row.className = 'row';
+  row.className = 'row pick';
   const select = document.createElement('select');
   select.id = 'build';
   select.append(new Option('Newest nightly', ''));
