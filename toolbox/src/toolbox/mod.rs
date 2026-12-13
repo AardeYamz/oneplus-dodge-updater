@@ -82,8 +82,11 @@ pub struct Toolbox {
 
 impl Toolbox {
     pub fn new(app: AppHandle) -> Self {
-        // The proxy comes from HTTP(S)_PROXY / NO_PROXY by default. Only connecting is timed: images are multi-GB.
-        let http = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30)));
+        // The proxy comes from HTTP(S)_PROXY / NO_PROXY by default. Connecting is timed, and so is each read: a mirror
+        // that stops sending bytes must fail the step, not block it. There is no total body timeout: images are multi-GB.
+        let http = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(30)))
+            .timeout_per_read(Some(Duration::from_secs(60)));
         #[cfg(windows)]
         let http = http.tls_config(
             ureq::tls::TlsConfig::builder()
