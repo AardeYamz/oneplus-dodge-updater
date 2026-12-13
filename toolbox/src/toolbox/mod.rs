@@ -33,7 +33,7 @@ fn dry_run_value(v: &str) -> bool {
 }
 
 /// Every id `step` knows. `toolbox/ui/renderer.js` calls these by name, so a rename here changes the page.
-pub(crate) const STEP_IDS: [&str; 15] = [
+pub(crate) const STEP_IDS: [&str; 17] = [
     "status",
     "listBuilds",
     "pickBuild",
@@ -47,6 +47,8 @@ pub(crate) const STEP_IDS: [&str; 15] = [
     "pushInitBoot",
     "pullAndFlashKsu",
     "rollbackRoot",
+    "pruneScan",
+    "pruneRun",
     "reboot",
     "custom",
 ];
@@ -197,6 +199,8 @@ impl Toolbox {
             "pushInitBoot" => self.push_init_boot().map(Value::from),
             "pullAndFlashKsu" => self.pull_and_flash_ksu().map(Value::from),
             "rollbackRoot" => self.rollback_root().map(Value::from),
+            "pruneScan" => self.prune_scan(&arg("from"), &arg("to")),
+            "pruneRun" => self.prune_run(&arg("from"), &arg("to")),
             "reboot" => self.reboot(&arg("to")).map(Value::from),
             "custom" => self.custom(&arg("line")).map(Value::from),
             _ => Err(format!("Unknown step: {name}")),

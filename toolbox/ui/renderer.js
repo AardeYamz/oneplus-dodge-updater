@@ -289,6 +289,44 @@ $('custom').onsubmit = (e) => {
   if (line) call('custom', { line });
 };
 
+// Optional prune section: deletes downloaded builds outside the dates to keep, never the build picked in step 1.
+const pruneRange = () => ({ from: $('pruneFrom').value, to: $('pruneTo').value });
+
+async function pruneCheck() {
+  const r = await call('pruneScan', pruneRange());
+  if (!r) return;
+  const out = $('pruneResult');
+  if (!r.ok) {
+    out.textContent = '✖ ' + r.error;
+    $('pruneDelete').disabled = true;
+    return;
+  }
+  const { files, bytes, kept } = r.result;
+  $('pruneDelete').disabled = files.length === 0;
+  if (!files.length) {
+    out.textContent = `Nothing to delete. ${kept} build item(s) kept.`;
+    return;
+  }
+  const lines = files.map((f) => `• ${f.name} (${(f.size / 1e9).toFixed(2)} GB)`);
+  out.textContent = `Delete ${files.length} item(s), ${(bytes / 1e9).toFixed(2)} GB:\n${lines.join('\n')}\nKeep ${kept} item(s).`;
+}
+
+async function pruneDelete() {
+  const { from, to } = pruneRange();
+  const range = `${from || 'the first build'} to ${to || 'now'}`;
+  if (!(await ask('Prune builds', `Delete every downloaded build outside ${range}? This cannot be undone.`, { ok: 'Delete' }))) return;
+  const r = await call('pruneRun', { from, to });
+  if (!r) return;
+  const out = $('pruneResult');
+  $('pruneDelete').disabled = true;
+  if (!r.ok) { out.textContent = '✖ ' + r.error; return; }
+  const { deleted, bytes, failed } = r.result;
+  out.textContent = `Deleted ${deleted} item(s), ${(bytes / 1e9).toFixed(2)} GB.` + (failed ? ` ${failed} failed: see the log.` : '');
+}
+
+$('pruneCheck').onclick = pruneCheck;
+$('pruneDelete').onclick = pruneDelete;
+
 renderSteps();
 STEPS.forEach((s, i) => $('from').append(new Option(`${i + 1}. ${s.title}`, i)));
 renderSettings();
