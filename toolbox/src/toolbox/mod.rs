@@ -48,6 +48,8 @@ enum Step {
     PushInitBoot,
     PullAndFlashKsu,
     RollbackRoot,
+    PruneScan,
+    PruneRun,
     Reboot,
     Custom,
 }
@@ -68,6 +70,8 @@ impl Step {
             "pushInitBoot" => Self::PushInitBoot,
             "pullAndFlashKsu" => Self::PullAndFlashKsu,
             "rollbackRoot" => Self::RollbackRoot,
+            "pruneScan" => Self::PruneScan,
+            "pruneRun" => Self::PruneRun,
             "reboot" => Self::Reboot,
             "custom" => Self::Custom,
             _ => return None,
@@ -217,6 +221,8 @@ impl Toolbox {
             Step::PushInitBoot => self.push_init_boot().map(Value::from),
             Step::PullAndFlashKsu => self.pull_and_flash_ksu().map(Value::from),
             Step::RollbackRoot => self.rollback_root().map(Value::from),
+            Step::PruneScan => self.prune_scan(&arg("from"), &arg("to")),
+            Step::PruneRun => self.prune_run(&arg("from"), &arg("to")),
             Step::Reboot => self.reboot(&arg("to")).map(Value::from),
             Step::Custom => self.custom(&arg("line")).map(Value::from),
         };
