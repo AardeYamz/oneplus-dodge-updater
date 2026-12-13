@@ -22,7 +22,7 @@ jobs:
       pull-requests: read     # lists a PR's changed files
       security-events: write  # zizmor and CodeQL upload SARIF to code scanning
       actions: read
-    uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@7376f464864a99a18207b3418d5c699d66f741bb # v1.24.6
+    uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@b47b37a3c5e5cc7e9782b905c006aea11ce6c636 # v1.24.7
     with:
       codeql: true
       codeql-languages: actions,javascript-typescript,rust
@@ -36,4 +36,4 @@ jobs:
     permissions:
       contents: read
       pull-requests: write   # comments which branches to delete
-    uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@7376f464864a99a18207b3418d5c699d66f741bb # v1.24.6
+    uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@b47b37a3c5e5cc7e9782b905c006aea11ce6c636 # v1.24.7
