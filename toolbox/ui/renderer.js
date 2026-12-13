@@ -217,7 +217,11 @@ async function renderSettings() {
     if (key === 'dryRun') {
       input.type = 'checkbox';
       input.checked = s[key] === 'true';
-      input.onchange = () => tb.setSettings({ [key]: String(input.checked) });
+      $('dryrun').hidden = !input.checked;
+      input.onchange = () => {
+        $('dryrun').hidden = !input.checked;
+        tb.setSettings({ [key]: String(input.checked) });
+      };
     } else {
       input.value = s[key];
       input.onchange = () => tb.setSettings({ [key]: input.value.trim() });
