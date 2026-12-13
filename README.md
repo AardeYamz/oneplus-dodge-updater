@@ -56,7 +56,7 @@ Needs Windows, PowerShell, current [Platform-Tools](https://developer.android.co
 Copy-Item .env.example .env                             # optional: set DODGE_DATA_ROOT
 powershell -File scripts\update-lineage.ps1             # scripted update; -Build yyyyMMdd for a given nightly
 cd toolbox; cargo run; cd ..                            # Toolbox in dev mode
-pwsh scripts\build-toolbox.ps1                          # portable exe; -Fast, -BumpTheme
+pwsh scripts\build-toolbox.ps1                          # portable exe; -Fast, -BumpTheme, -Commit <ref>
 cargo test --manifest-path toolbox/Cargo.toml           # unit tests
 pwsh scripts\test-helpers.ps1                           # script helper tests
 pwsh scripts\clean-caches.ps1                           # list Rust build output; -Apply removes it

@@ -18,6 +18,12 @@
   Without this script: "cargo run" in toolbox\ starts a dev build, and "cargo build --release" writes
   toolbox\target\release\dodge-toolbox.exe.
 
+.PARAMETER Commit
+  Build a commit, tag or branch (anything git accepts, e.g. 2d4f596, v0.29.0, origin/main) instead of the files in
+  this checkout, which are left as they are. It is checked out in %LOCALAPPDATA%\dodge-toolbox-commit-src for the
+  build, with its own theme pin, and the exe is named "Dodge Toolbox <version> <short sha>.exe". Cannot be combined
+  with -BumpTheme.
+
 .PARAMETER Fast
   Quicker build (no LTO, fewer optimizations) with a slightly larger exe. For local testing.
 
@@ -26,10 +32,13 @@
 
 .EXAMPLE
   pwsh scripts\build-toolbox.ps1 -Fast
+.EXAMPLE
+  pwsh scripts\build-toolbox.ps1 -Commit v0.29.0
 #>
 param(
     [switch]$Fast,
-    [switch]$BumpTheme
+    [switch]$BumpTheme,
+    [string]$Commit
 )
 $ErrorActionPreference = 'Stop'
 
@@ -39,6 +48,8 @@ $app  = Join-Path $root 'toolbox'
 $out  = Join-Path $env:LOCALAPPDATA 'dodge-toolbox-target'
 
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'cargo not found: install Rust from https://rustup.rs' }
+
+if ($Commit -and $BumpTheme) { throw '-BumpTheme changes this checkout, so it cannot be used with -Commit' }
 
 if ($BumpTheme) {
     $base = 'https://theme.yannislam.org'
@@ -50,16 +61,51 @@ if ($BumpTheme) {
     Write-Host "pinned $latest"
 }
 
-# build.rs fetches the pinned theme (SHA-256 checked) and renders the icon before compiling.
-$profile = if ($Fast) { 'fast' } else { 'release' }
-cargo build --manifest-path (Join-Path $app 'Cargo.toml') --profile $profile --target-dir $out
-if ($LASTEXITCODE) { throw 'cargo build failed' }
+$suffix = ''
+$source = $null
+if ($Commit) {
+    $sha = git -C $root rev-parse --verify --quiet "$Commit^{commit}"
+    if (-not $sha) {
+        git -C $root fetch --quiet --tags origin
+        $sha = git -C $root rev-parse --verify --quiet "$Commit^{commit}"
+    }
+    if (-not $sha) { throw "Unknown commit: $Commit" }
+    $suffix = " $(git -C $root rev-parse --short $sha)"
 
-$version = (Select-String -LiteralPath (Join-Path $app 'Cargo.toml') -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-$exe = Join-Path $out "$profile\dodge-toolbox.exe"
-if (-not (Test-Path -LiteralPath $exe)) { throw "Build produced no exe at $exe" }
+    # Fixed paths, apart from the normal build's: Tauri's build output records where the source was.
+    $source = Join-Path $env:LOCALAPPDATA 'dodge-toolbox-commit-src'
+    $out    = Join-Path $env:LOCALAPPDATA 'dodge-toolbox-commit-target'
+    if (Test-Path -LiteralPath $source) { git -C $root worktree remove --force $source }  # left by a stopped build
+    git -C $root worktree prune
+    git -C $root worktree add --quiet --detach $source $sha
+    if ($LASTEXITCODE) { throw "Could not check out $Commit into $source" }
+}
 
-# The exe looks for artifacts\ and scripts\ next to itself.
-$dest = Join-Path $root "Dodge Toolbox $version.exe"
-Copy-Item -LiteralPath $exe $dest -Force
-Write-Host "Built: $dest" -ForegroundColor Green
+try {
+    if ($source) {
+        # The licensed fonts are never committed, so bring along this checkout's copy if it has one.
+        $fonts = Join-Path $app 'ui' 'theme' 'yl-fonts.css'
+        $app = Join-Path $source 'toolbox'
+        if (Test-Path -LiteralPath $fonts) {
+            $theme = New-Item -ItemType Directory -Force (Join-Path $app 'ui' 'theme')
+            Copy-Item -LiteralPath $fonts $theme
+        }
+    }
+
+    # build.rs fetches the pinned theme (SHA-256 checked) and renders the icon before compiling.
+    $profile = if ($Fast) { 'fast' } else { 'release' }
+    cargo build --manifest-path (Join-Path $app 'Cargo.toml') --profile $profile --target-dir $out
+    if ($LASTEXITCODE) { throw 'cargo build failed' }
+
+    $version = (Select-String -LiteralPath (Join-Path $app 'Cargo.toml') -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+    $exe = Join-Path $out "$profile\dodge-toolbox.exe"
+    if (-not (Test-Path -LiteralPath $exe)) { throw "Build produced no exe at $exe" }
+
+    # The exe looks for artifacts\ and scripts\ next to itself.
+    $dest = Join-Path $root "Dodge Toolbox $version$suffix.exe"
+    Copy-Item -LiteralPath $exe $dest -Force
+    Write-Host "Built: $dest" -ForegroundColor Green
+}
+finally {
+    if ($source) { git -C $root worktree remove --force $source }
+}
