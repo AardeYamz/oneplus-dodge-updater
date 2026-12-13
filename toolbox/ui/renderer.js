@@ -100,6 +100,7 @@ function renderSteps() {
     if (s.picker) li.append(buildPicker());
     const result = document.createElement('div');
     result.className = 'result';
+    result.setAttribute('role', 'status'); // a screen reader reads the outcome once
     li.append(result);
 
     const run = async () => {
