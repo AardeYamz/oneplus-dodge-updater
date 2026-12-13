@@ -192,7 +192,7 @@ impl Toolbox {
         self.log(&format!("{what} took {}s{note}", secs(took)), "info");
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let code = code.map(|c| c.to_string()).unwrap_or_default();
-        let row = format!("{now},\"{}\",{},{silence},{code}\n", what.replace('"', "'"), secs(took));
+        let row = csv_row(now, what, &secs(took), &silence, &code);
         if let Err(e) = append_row(&self.artifact(&["timings.csv"]), &row) {
             self.log(&format!("Could not write timings.csv: {e}"), "err");
         }
@@ -231,6 +231,11 @@ fn percent(text: &str) -> Option<u64> {
     let end = text.rfind('%')?;
     let digits: String = text[..end].trim_end().chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect();
     digits.parse().ok().filter(|p| *p <= 100)
+}
+
+/// One timings.csv line. The action is quoted, so its own double quotes become single ones.
+fn csv_row(now: u64, what: &str, took: &str, silence: &str, code: &str) -> String {
+    format!("{now},\"{}\",{took},{silence},{code}\n", what.replace('"', "'"))
 }
 
 /// Append a row to the timings CSV, writing the header first if the file is new.
@@ -274,6 +279,11 @@ mod tests {
         assert_eq!(percent("(~100%)"), Some(100));
         assert_eq!(percent("Total xfer: 1.00x\n"), None);
         assert_eq!(percent("(~250%)"), None);
+    }
+
+    #[test]
+    fn csv_row_keeps_quotes_and_commas_inside_one_field() {
+        assert_eq!(csv_row(1, "adb shell \"a,b\"", "2.0", "", "0"), "1,\"adb shell 'a,b'\",2.0,,0\n");
     }
 
     #[test]
