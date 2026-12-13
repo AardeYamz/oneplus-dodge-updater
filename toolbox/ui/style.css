@@ -54,6 +54,12 @@ select { font: inherit; padding: 5px 8px; border-radius: var(--md-sys-shape-corn
 .row.pick { flex-wrap: nowrap; align-items: center; }
 .row.pick button { margin-left: auto; }
 
+/* Optional prune section: two dates to keep, then Check and Delete. */
+.prune p { margin: 6px 0 0; color: var(--muted); font-size: 0.8125rem; }
+.dates label { display: flex; align-items: center; gap: 6px; margin: 0; }
+.dates input { flex: 0 0 auto; }
+#pruneResult { margin-top: 8px; font-size: 0.8125rem; color: var(--muted); white-space: pre-wrap; }
+
 /* Themed confirm dialog (see ask() in renderer.js) */
 dialog.ask { max-width: 32rem; padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: var(--md-sys-shape-corner-large, 1rem); background: var(--panel); color: var(--text); }
 dialog.ask::backdrop { background: color-mix(in srgb, #000 55%, transparent); }

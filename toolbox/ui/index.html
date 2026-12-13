@@ -51,6 +51,20 @@
         <summary>Settings</summary>
         <div id="settings"></div>
       </details>
+
+      <details class="box prune">
+        <summary>Prune builds (optional)</summary>
+        <p>Delete downloaded LineageOS builds outside the dates you keep. The build picked in step 1 always stays.</p>
+        <div class="row dates">
+          <label>Keep from <input id="pruneFrom" type="date"></label>
+          <label>Keep to <input id="pruneTo" type="date"></label>
+        </div>
+        <div class="row">
+          <button id="pruneCheck">Check what would be deleted</button>
+          <button id="pruneDelete" class="danger" disabled>Delete</button>
+        </div>
+        <div id="pruneResult"></div>
+      </details>
     </section>
 
     <section class="right">

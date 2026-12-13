@@ -5,7 +5,10 @@ use crate::toolbox::proc::must;
 use crate::toolbox::Toolbox;
 use crate::util::{err, file_name, lock, path_str, size_is, R};
 use serde_json::{json, Value};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 /// recovery.img is a fixed-size partition image; a short one means a bad download or a bad OrangeFox zip.
 const RECOVERY_SIZE: u64 = 104_857_600;
@@ -19,6 +22,45 @@ fn human(n: u64) -> String {
     } else {
         format!("{} MB", n.div_ceil(1_000_000))
     }
+}
+
+/// The yyyyMMdd date in a downloaded build's name: a ROM zip, a `builds\\<major>-<date>` folder or a patched image.
+fn name_date(name: &str) -> Option<String> {
+    if let Some((_, date)) = parse::lineage_version(name) {
+        return Some(date);
+    }
+    let stem = name.strip_suffix(".img").unwrap_or(name);
+    let last = stem.rsplit('-').next()?;
+    (last.len() == 8 && last.bytes().all(|b| b.is_ascii_digit())).then(|| last.to_string())
+}
+
+/// True when a build dated `date` stays: both bounds are yyyyMMdd and either may be empty (open).
+fn keep_date(date: &str, from: &str, to: &str) -> bool {
+    (from.is_empty() || date >= from) && (to.is_empty() || date <= to)
+}
+
+/// A date input (yyyy-mm-dd) as yyyyMMdd; an empty input stays empty.
+fn date_bound(value: &str, label: &str) -> R<String> {
+    let digits: String = value.chars().filter(char::is_ascii_digit).collect();
+    if value.trim().is_empty() {
+        Ok(String::new())
+    } else if digits.len() == 8 {
+        Ok(digits)
+    } else {
+        Err(format!("{label} must be a date like 2026-12-01."))
+    }
+}
+
+/// One downloaded build file or folder, with the date in its name.
+struct PruneItem {
+    path: PathBuf,
+    date: String,
+    size: u64,
+}
+
+/// The entries of `dir`; a missing folder or an unreadable entry just gives fewer of them.
+fn entries(dir: &Path) -> Vec<fs::DirEntry> {
+    fs::read_dir(dir).map(|d| d.flatten().collect()).unwrap_or_default()
 }
 
 /// `None` when `free` covers the part of `need` that is not on disk yet, plus the spare. Pure, so it has tests.
@@ -254,6 +296,85 @@ impl Toolbox {
         Ok(format!("Rebooting to {to}."))
     }
 
+    /// Every file and folder under artifacts\ that belongs to one build, oldest first.
+    fn build_files(&self) -> Vec<PruneItem> {
+        let mut items = Vec::new();
+        for entry in entries(&self.artifact(&["lineage"])) {
+            let Some(date) = name_date(&entry.file_name().to_string_lossy()) else { continue };
+            let Ok(m) = entry.metadata() else { continue };
+            if m.is_file() {
+                items.push(PruneItem { path: entry.path(), date, size: m.len() });
+            }
+        }
+        for entry in entries(&self.artifact(&["builds"])) {
+            let Some(date) = name_date(&entry.file_name().to_string_lossy()) else { continue };
+            let Ok(m) = entry.metadata() else { continue };
+            if !m.is_dir() {
+                continue;
+            }
+            let size = entries(&entry.path()).into_iter().filter_map(|f| f.metadata().ok()).map(|f| f.len()).sum();
+            items.push(PruneItem { path: entry.path(), date, size });
+        }
+        for entry in entries(&self.artifact(&["images"])) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(date) = name.strip_prefix("ksu-patched-init_boot-").and_then(name_date) else { continue };
+            let Ok(m) = entry.metadata() else { continue };
+            if m.is_file() {
+                items.push(PruneItem { path: entry.path(), date, size: m.len() });
+            }
+        }
+        items.sort_by_key(|i| i.date.clone());
+        items
+    }
+
+    /// What prune deletes: every build outside the range to keep, except the build picked in step 1.
+    fn prune_plan(&self, from: &str, to: &str) -> R<Vec<PruneItem>> {
+        let (from, to) = (date_bound(from, "Keep from")?, date_bound(to, "Keep to")?);
+        if from.is_empty() && to.is_empty() {
+            return Err("Choose a date range to keep: set Keep from, Keep to, or both.".into());
+        }
+        if !from.is_empty() && !to.is_empty() && from > to {
+            return Err("Keep from is after Keep to.".into());
+        }
+        let picked = lock(&self.target).as_ref().map(|t| t.date.clone());
+        Ok(self
+            .build_files()
+            .into_iter()
+            .filter(|i| !keep_date(&i.date, &from, &to) && Some(&i.date) != picked.as_ref())
+            .collect())
+    }
+
+    /// Lists what prune would delete, so the page can show it before anything goes.
+    pub(crate) fn prune_scan(&self, from: &str, to: &str) -> R<Value> {
+        let total = self.build_files().len();
+        let remove = self.prune_plan(from, to)?;
+        let bytes: u64 = remove.iter().map(|i| i.size).sum();
+        let files: Vec<Value> = remove.iter().map(|i| json!({ "name": file_name(&i.path), "size": i.size })).collect();
+        Ok(json!({ "count": files.len(), "bytes": bytes, "files": files, "kept": total.saturating_sub(files.len()) }))
+    }
+
+    /// Deletes what `prune_plan` lists. A file that cannot be removed is logged and the rest still go.
+    pub(crate) fn prune_run(&self, from: &str, to: &str) -> R<Value> {
+        let (mut deleted, mut bytes, mut failed) = (0u64, 0u64, 0u64);
+        for item in self.prune_plan(from, to)? {
+            self.check_cancel()?;
+            let path = item.path;
+            let r = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+            match r {
+                Ok(()) => {
+                    deleted += 1;
+                    bytes += item.size;
+                    self.log(&format!("Deleted {} ({})", file_name(&path), human(item.size)), "info");
+                }
+                Err(e) => {
+                    failed += 1;
+                    self.log(&format!("Could not delete {}: {e}", path.display()), "err");
+                }
+            }
+        }
+        Ok(json!({ "deleted": deleted, "bytes": bytes, "failed": failed }))
+    }
+
     /// One-off adb/fastboot command, limited to the commands `parse::check_custom` allows.
     pub(crate) fn custom(&self, line: &str) -> R<&'static str> {
         let parts = parse::split_line(line);
@@ -292,6 +413,35 @@ mod tests {
         // Half is on disk: the missing half plus the spare is asked for.
         assert!(space_problem(dir, 8 * gb, 7 * gb, 1_300_000_000).is_none());
         assert!(space_problem(dir, 8 * gb, 7 * gb, 1_200_000_000).is_some());
+    }
+
+    #[test]
+    fn prune_reads_the_date_from_each_kind_of_name() {
+        assert_eq!(name_date("lineage-24.0-20261208-nightly-dodge-signed.zip").as_deref(), Some("20261208"));
+        assert_eq!(name_date("24.0-20261208").as_deref(), Some("20261208"));
+        assert_eq!(name_date("ksu-patched-init_boot-20261208.img").as_deref(), Some("20261208"));
+        assert_eq!(name_date("recovery.img"), None);
+        assert_eq!(name_date("lineage"), None);
+    }
+
+    #[test]
+    fn prune_keeps_the_named_range() {
+        assert!(keep_date("20261208", "20261201", "20261231"));
+        assert!(keep_date("20261201", "20261201", "20261231"));
+        assert!(keep_date("20261231", "20261201", "20261231"));
+        assert!(!keep_date("20261130", "20261201", "20261231"));
+        assert!(!keep_date("20270101", "20261201", "20261231"));
+        assert!(keep_date("20200101", "", "20261231"));
+        assert!(!keep_date("20270101", "", "20261231"));
+        assert!(keep_date("20261208", "20261201", ""));
+        assert!(!keep_date("20261108", "20261201", ""));
+    }
+
+    #[test]
+    fn prune_bounds_take_the_page_date_format() {
+        assert_eq!(date_bound("2026-12-01", "Keep from").unwrap(), "20261201");
+        assert_eq!(date_bound("", "Keep from").unwrap(), "");
+        assert!(date_bound("soon", "Keep from").is_err());
     }
 
     #[test]
