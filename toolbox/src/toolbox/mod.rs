@@ -226,7 +226,6 @@ impl Toolbox {
             Step::Reboot => self.reboot(&arg("to")).map(Value::from),
             Step::Custom => self.custom(&arg("line")).map(Value::from),
         };
-        };
         if timed {
             self.set_journal(None);
             // The whole step, including waits for the phone. Exit code: 0 ok, 1 failed or cancelled.
