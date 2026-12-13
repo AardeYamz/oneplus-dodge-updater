@@ -80,6 +80,7 @@ Shared workflows come from [infra-workflows](https://github.com/AardeYamz/infra-
 ## Docs
 
 - [docs/update-flow.md](docs/update-flow.md): the update step by step, using the Toolbox, flashing by hand and known issues.
+- [docs/serving-on-the-web.md](docs/serving-on-the-web.md): what of the Toolbox could run in a browser, what cannot, and what a website would cost.
 - Script parameters and behaviour: `Get-Help .\scripts\update-lineage.ps1 -Full` (same for `build-toolbox.ps1`).
 - [LineageOS dodge wiki](https://wiki.lineageos.org/devices/dodge/): [install](https://wiki.lineageos.org/devices/dodge/install/), [upgrade](https://wiki.lineageos.org/devices/dodge/upgrade/), [nightlies](https://download.lineageos.org/devices/dodge/builds).
 
