@@ -50,6 +50,9 @@ label { display: block; margin-top: 8px; font-size: 0.8125rem; color: var(--mute
 .autorun { align-items: center; margin: 0 0 0.75rem; }
 .autorun label { margin: 0; display: flex; align-items: center; gap: 6px; }
 select { font: inherit; padding: 5px 8px; border-radius: var(--md-sys-shape-corner-small); border: 1px solid var(--line); background: var(--bg); color: var(--text); max-width: 16rem; }
+/* Build picker: the nightly dropdown stays left, Choose file… sits at the right edge of the step. */
+.row.pick { flex-wrap: nowrap; align-items: center; }
+.row.pick button { margin-left: auto; }
 
 /* Optional prune section: two dates to keep, then Check and Delete. */
 .prune p { margin: 6px 0 0; color: var(--muted); font-size: 0.8125rem; }
