@@ -71,6 +71,7 @@ Never run `fastboot -w`, `fastboot erase userdata` or "Format data" unless you m
 |---|---|---|
 | `ci.yml` | shared lint, CodeQL and dependency review | none |
 | `build.yml` | tests and builds the Toolbox for Windows and Linux, kept as artifacts | none |
+| `release.yml` | publishes a release with the Windows exe for each new version | none (`GITHUB_TOKEN`) |
 | `dependabot-auto-merge.yml` | merges Dependabot PRs that pass | none (`GITHUB_TOKEN`) |
 | `retry.yml` | re-runs a job lost with its runner, through the shared `retry-failed` | none |
 

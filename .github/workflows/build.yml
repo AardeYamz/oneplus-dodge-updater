@@ -73,7 +73,7 @@ jobs:
         with:
           name: dodge-toolbox-${{ matrix.name }}
           path: toolbox/target/fast/${{ matrix.exe }}
-          # main builds are the only download of the Toolbox (no releases), so keep them a month; PR builds only a few days.
+          # Versions are downloaded from the releases (release.yml); main builds are kept a month, PR builds a few days.
           retention-days: ${{ github.event_name == 'push' && 30 || 3 }}
       # The version rule (CLAUDE.md), last so that a missing bump still shows the test results. In this job because it is a
       # required check. The Version workflow commits the bump.
