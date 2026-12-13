@@ -3,7 +3,7 @@
   Removes the Toolbox's Rust build output. Dry run unless -Apply.
 
 .DESCRIPTION
-  Targets %LOCALAPPDATA%\dodge-toolbox-target (build-toolbox.ps1) and toolbox\target (plain cargo) in this
+  Targets %LOCALAPPDATA%\dodge-toolbox-target and dodge-toolbox-commit-target (build-toolbox.ps1) and toolbox\target (plain cargo) in this
   checkout and its git worktrees. Everything there is rebuilt by the next build, which is then slower.
   Downloads (artifacts\, artifacts.local-copy\, platform-tools\) are never touched, and links are skipped.
 
@@ -22,7 +22,9 @@ $checkouts = @($root) + @(git -C $root worktree list --porcelain 2>$null |
     Where-Object { $_ -like 'worktree *' } | ForEach-Object { $_.Substring(9) })
 
 $targets = @()
-if ($env:LOCALAPPDATA) { $targets += Join-Path $env:LOCALAPPDATA 'dodge-toolbox-target' }
+if ($env:LOCALAPPDATA) {
+    $targets += 'dodge-toolbox-target', 'dodge-toolbox-commit-target' | ForEach-Object { Join-Path $env:LOCALAPPDATA $_ }
+}
 $targets += $checkouts | ForEach-Object { Join-Path $_ 'toolbox' 'target' }
 
 $total = 0
