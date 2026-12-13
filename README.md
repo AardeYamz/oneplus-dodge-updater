@@ -57,6 +57,7 @@ Copy-Item .env.example .env                             # optional: set DODGE_DA
 powershell -File scripts\update-lineage.ps1             # scripted update; -Build yyyyMMdd for a given nightly
 cd toolbox; cargo run; cd ..                            # Toolbox in dev mode
 pwsh scripts\build-toolbox.ps1                          # portable exe; -Fast, -BumpTheme, -Commit <ref>
+pwsh scripts\build-toolbox.ps1 -Tag 0.25.0               # a released version (or latest); -ListTags lists them
 cargo test --manifest-path toolbox/Cargo.toml           # unit tests
 pwsh scripts\test-helpers.ps1                           # script helper tests
 pwsh scripts\clean-caches.ps1                           # list Rust build output; -Apply removes it
