@@ -32,29 +32,51 @@ fn dry_run_value(v: &str) -> bool {
     matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")
 }
 
-/// Every id `step` knows. `toolbox/ui/renderer.js` calls these by name, so a rename here changes the page.
-pub(crate) const STEP_IDS: [&str; 17] = [
-    "status",
-    "listBuilds",
-    "pickBuild",
-    "download",
-    "extractFox",
-    "flashLineageRecovery",
-    "sideloadRom",
-    "sideloadGapps",
-    "waitBoot",
-    "flashFox",
-    "pushInitBoot",
-    "pullAndFlashKsu",
-    "rollbackRoot",
-    "pruneScan",
-    "pruneRun",
-    "reboot",
-    "custom",
-];
+/// What `step` can run. `toolbox/ui/renderer.js` calls these by id, so a rename here changes the page.
+#[derive(Clone, Copy)]
+enum Step {
+    Status,
+    ListBuilds,
+    PickBuild,
+    Download,
+    ExtractFox,
+    FlashLineageRecovery,
+    SideloadRom,
+    SideloadGapps,
+    WaitBoot,
+    FlashFox,
+    PushInitBoot,
+    PullAndFlashKsu,
+    RollbackRoot,
+    PruneScan,
+    PruneRun,
+    Reboot,
+    Custom,
+}
 
-fn known_step(name: &str) -> bool {
-    STEP_IDS.contains(&name)
+impl Step {
+    fn parse(id: &str) -> Option<Self> {
+        Some(match id {
+            "status" => Self::Status,
+            "listBuilds" => Self::ListBuilds,
+            "pickBuild" => Self::PickBuild,
+            "download" => Self::Download,
+            "extractFox" => Self::ExtractFox,
+            "flashLineageRecovery" => Self::FlashLineageRecovery,
+            "sideloadRom" => Self::SideloadRom,
+            "sideloadGapps" => Self::SideloadGapps,
+            "waitBoot" => Self::WaitBoot,
+            "flashFox" => Self::FlashFox,
+            "pushInitBoot" => Self::PushInitBoot,
+            "pullAndFlashKsu" => Self::PullAndFlashKsu,
+            "rollbackRoot" => Self::RollbackRoot,
+            "pruneScan" => Self::PruneScan,
+            "pruneRun" => Self::PruneRun,
+            "reboot" => Self::Reboot,
+            "custom" => Self::Custom,
+            _ => return None,
+        })
+    }
 }
 
 /// Holds the "a step is running" flag, and frees it when dropped.
@@ -163,12 +185,12 @@ impl Toolbox {
 
     // --- Steps. Each returns a short result string (or an object) for the UI. ---
     pub fn step(&self, name: &str, args: &Value) -> Value {
-        if !known_step(name) {
+        let Some(step) = Step::parse(name) else {
             return json!({ "ok": false, "error": format!("Unknown step: {name}") });
-        }
+        };
         // Status and the build list only read, so they run beside a step. Every other step runs alone: a second one
         // would clear the first one's Cancel and take over `running`.
-        let _busy = if name == "status" || name == "listBuilds" {
+        let _busy = if matches!(step, Step::Status | Step::ListBuilds) {
             None
         } else {
             let Some(busy) = Busy::claim(&self.busy) else {
@@ -185,25 +207,25 @@ impl Toolbox {
             self.set_journal(Some(name));
         }
         let started = Instant::now();
-        let r = match name {
-            "status" => Ok(self.status()),
-            "listBuilds" => self.list_builds(),
-            "pickBuild" => self.pick_build(&arg("build"), &arg("file")),
-            "download" => self.step_download().map(Value::from),
-            "extractFox" => self.extract_fox().map(Value::from),
-            "flashLineageRecovery" => self.flash_lineage_recovery().map(Value::from),
-            "sideloadRom" => self.sideload_rom().map(Value::from),
-            "sideloadGapps" => self.sideload_gapps().map(Value::from),
-            "waitBoot" => self.wait_boot().map(|_| format!("Booted: {}", self.prop("ro.lineage.version")).into()),
-            "flashFox" => self.flash_fox().map(Value::from),
-            "pushInitBoot" => self.push_init_boot().map(Value::from),
-            "pullAndFlashKsu" => self.pull_and_flash_ksu().map(Value::from),
-            "rollbackRoot" => self.rollback_root().map(Value::from),
-            "pruneScan" => self.prune_scan(&arg("from"), &arg("to")),
-            "pruneRun" => self.prune_run(&arg("from"), &arg("to")),
-            "reboot" => self.reboot(&arg("to")).map(Value::from),
-            "custom" => self.custom(&arg("line")).map(Value::from),
-            _ => Err(format!("Unknown step: {name}")),
+        let r = match step {
+            Step::Status => Ok(self.status()),
+            Step::ListBuilds => self.list_builds(),
+            Step::PickBuild => self.pick_build(&arg("build"), &arg("file")),
+            Step::Download => self.step_download().map(Value::from),
+            Step::ExtractFox => self.extract_fox().map(Value::from),
+            Step::FlashLineageRecovery => self.flash_lineage_recovery().map(Value::from),
+            Step::SideloadRom => self.sideload_rom().map(Value::from),
+            Step::SideloadGapps => self.sideload_gapps().map(Value::from),
+            Step::WaitBoot => self.wait_boot().map(|_| format!("Booted: {}", self.prop("ro.lineage.version")).into()),
+            Step::FlashFox => self.flash_fox().map(Value::from),
+            Step::PushInitBoot => self.push_init_boot().map(Value::from),
+            Step::PullAndFlashKsu => self.pull_and_flash_ksu().map(Value::from),
+            Step::RollbackRoot => self.rollback_root().map(Value::from),
+            Step::PruneScan => self.prune_scan(&arg("from"), &arg("to")),
+            Step::PruneRun => self.prune_run(&arg("from"), &arg("to")),
+            Step::Reboot => self.reboot(&arg("to")).map(Value::from),
+            Step::Custom => self.custom(&arg("line")).map(Value::from),
+        };
         };
         if timed {
             self.set_journal(None);
@@ -237,11 +259,18 @@ mod tests {
     }
 
     #[test]
-    fn every_listed_step_is_known() {
-        for id in STEP_IDS {
-            assert!(known_step(id), "{id} is listed but not handled");
+    fn every_step_the_page_calls_is_known() {
+        let page = include_str!("../../ui/renderer.js");
+        let mut seen = 0;
+        for before in ["{ id: '", "tb.step('", "call('"] {
+            for rest in page.split(before).skip(1) {
+                let id = rest.split('\'').next().unwrap();
+                assert!(Step::parse(id).is_some(), "renderer.js calls {id}, which step does not know");
+                seen += 1;
+            }
         }
-        assert!(!known_step("nope"));
+        assert!(seen >= 14, "only {seen} ids found; has renderer.js changed how it calls steps?");
+        assert!(Step::parse("nope").is_none());
     }
 
     #[test]
