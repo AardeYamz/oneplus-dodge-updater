@@ -465,3 +465,39 @@ User's target app needs MEETS_DEVICE_INTEGRITY (not just Basic). Diagnosed why D
 3. **Accept Basic-only** — if the app hard-requires Device and no private keybox is available, it won't work reliably. Check whether the app accepts Device OR has a web/alternative path.
 
 Basic remains PASSING with the current setup; this section is only about the additional Device requirement.
+
+### UPDATE 2026-12-14 ~13:20 — Making a MODULAR stack behave like AlwaysStrong (user Q: "how do we get the OTHER modules to work like this?")
+
+On-device teardown of AlwaysStrong (`id=tricky_store`, v1.0.5, authors Evokerr/JingMatrix/Enginex0/osm0sis/KOWX712) to see what it does that a hand-assembled stack doesn't. Analysis only — no modules changed; device left on the working AlwaysStrong. Verdict read from kblack's standard-API Device row (the coordinator's fresh 13:02 result), no new check fired (429 budget preserved).
+
+**1. What's actually KNOWN vs ASSUMED about the earlier modular stacks**
+- KNOWN (reliable instrument = kblack, standard API): AlwaysStrong passes **Basic**; Device/Strong fail.
+- ASSUMED / UNRELIABLE: the pre-correction "all four stacks fail Basic / NO_INTEGRITY" came from **SPIC (classic API)**, now known to give false negatives. So **we do NOT actually know the KOWX712/TEESimulator/Specter modular stack failed Basic** — that reading was a SPIC/429 artifact and was never confirmed with a standard-API checker. The one genuine modular defect on record is osm0sis **PIF v19 showing zero `PIF/Java` entries on A17** (Build never spoofed → DroidGuard would see CPH2655); the **KOWX712 inject fork did produce a fresh `gms.unstable` fork**, so its injection worked. Bottom line: before concluding the modular stack fails Basic, **re-test it with kblack's Device row**, not SPIC.
+
+**2. What AlwaysStrong does that a manual stack lacks (from its on-device scripts)**
+- **Matched keybox + fingerprint, both auto-refreshed.** `keybox_fetch.sh` pulls the keybox from the project pool (`http://evoker.qzz.io/key`, the `@keyboxstrong` pool) with multi-engine fallback + change detection; `autopif4.sh` (osm0sis) crawls developer.android.com for the latest Pixel Canary fingerprint. Both refresh on boot + hourly (`auto_keybox=1`, `auto_fp=1`). A manual stack sets keybox (Specter/kowx712 pool) and PIF fingerprint **independently → they drift**.
+- **One fingerprint enforced across EVERY pif file.** `engine.sh`→`engine_pif_targets()` applies the fingerprint + STRONG spoof flags to all of `$MOD/custom.pif.prop`, `$MOD/pif.prop`, `/data/adb/tricky_store/custom.pif.prop`, `/data/adb/tricky_store/pif.prop`. All are currently identical: **Pixel 6a / bluejay / SDK 32 / patch 2026-11-05** (a low, factory-key `DEVICE_INITIAL_SDK_INT=32`, under the RKP threshold). This is exactly the drift the manual stack hit — `/data/adb/pif.prop` = Pixel 11 Pro XL **SDK 37** while the module file said tangorpro **SDK 33** (RKP trigger + inconsistent Build).
+- **`prop_unify.sh` closes the `getprop` cross-check gap.** Bare PIF only spoofs `Build.*` **inside** the GMS process; `prop_unify` resetprops the whole `ro.product.*` family + `ro.build.description` + `security_patch` to match the fingerprint, and **scrubs the OEM leak props** (`ro.product.{odm,vendor,product,system_ext}.{model,brand,manufacturer,device,name}`) that would otherwise expose the real OnePlus. A manual stack leaves those at OnePlus values.
+- **`conflict_scan.sh` makes it the sole provider.** On every boot it disables standalone TrickyStore, TEESimulator-RS, Specter, PIF forks, MagiskHidePropsConf, TA_enhanced, etc. The manual era's triple-stack (Specter + TrickyStore + PIF) is exactly the conflict this prevents.
+- **`classes.dex` collision avoided.** `daemon` launches TEESimulator from **`tee_classes.dex`** (renamed) so PlayIntegrityFork's own `classes.dex` can coexist. Standalone TEESimulator-RS **and** standalone PIF both ship `classes.dex` and can collide.
+- **Watchdogs keep spoof live after GMS resets.** `supervisor` + `daemon` + native **`aswatcher`** (inotify on target.txt/Xposed/conflict) + hourly loops re-assert spoof flags and restart the TEE; `engine_enforce_spoof` re-applies flags so an override doesn't silently revert ~1h after boot. A static manual stack can drift after a GMS data wipe or DroidGuard refresh.
+- Plus `denylist_gms`, `rom_spoof_block`, `auto_target` (build_target_txt.sh) managed automatically.
+
+**3. Concrete steps to replicate AlwaysStrong's Basic pass with a MODULAR stack**
+(Do these only if the user wants modularity; AlwaysStrong already achieves the max — see §4.)
+1. **Uninstall AlwaysStrong first** (it shares `id=tricky_store` and its `conflict_scan` disables the standalone modules). One attest provider only.
+2. **Attest:** standalone **TEESimulator-RS** (not alongside TrickyStore).
+3. **PIF:** **KOWX712 PlayIntegrityFix [INJECT]** (A17-capable, injects — produced a live `gms.unstable` fork here). **Avoid osm0sis v19** (DEX silent on A17 in this device's logs).
+4. **Fingerprint:** one matched, low-SDK factory-key profile (e.g. Pixel 6a bluejay **SDK 32**, patch ≤ current) written **identically** to BOTH files KOWX712 reads — `/data/adb/pif.prop` AND the module's `pif.prop`. This fixes the SDK37-vs-SDK33 mismatch.
+5. **Replicate `prop_unify`:** reuse AlwaysStrong's `prop_unify.sh` logic (or a resetprop/props module) to set `ro.product.*` + `ro.build.description` + `security_patch` to the fingerprint and scrub the OEM `ro.product.{odm,vendor,product,system_ext}.*` leak props. This is the piece manual stacks omit.
+6. **target.txt:** include `com.google.android.gms` and `com.android.vending`.
+7. GMS stays **off** the NeoZygisk denylist (so PIF injects). **SUSFS not needed for Basic** (confirmed red herring).
+8. Force a fresh DroidGuard fork before checking (`killpi.sh` / kill `gms.unstable`); **never** `pm clear com.google.android.gms`.
+9. **Verify with kblack's Device Integrity ROW**, not SPIC.
+
+What was actually misconfigured in the earlier manual attempts: fingerprint drift across pif files (RKP trigger); osm0sis v19 not injecting on A17; triple-stack conflicts; no `prop_unify`; and — the big one — **measuring with SPIC**, which made correct stacks look broken.
+
+**4. Would a modular stack change the DEVICE outcome? NO — dead end, don't chase it.**
+Device Integrity depends on the **keybox provenance**, not the module wrapper. AlwaysStrong's keybox is the shared `evoker.qzz.io`/`@keyboxstrong` pool; Specter's is the shared kowx712 pool. Both are heavily-reused public keyboxes that Google **soft-bans for Device** even though the chain is unrevoked (confirmed in the 13:10 section). A modular stack using any shared-pool keybox → **same server-side denial**. Device needs a **private, unrevoked, un-shared** keybox (scarce/paid, cat-and-mouse) regardless of which modules wrap it. So swapping modules will not get Device.
+
+**Recommendation:** AlwaysStrong already delivers the ceiling achievable with a shared keybox (Basic ✅), and does it with less manual upkeep (auto keybox+fingerprint refresh, prop unify, conflict scan, watchdogs). A correctly-built modular stack can **match** Basic but offers **no Device advantage** and more maintenance. Only move to modular for flexibility; for the result, stay on AlwaysStrong. The single thing that would change Device — a private keybox — is independent of this choice.
