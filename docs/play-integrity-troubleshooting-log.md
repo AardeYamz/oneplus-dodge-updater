@@ -429,3 +429,24 @@ The single disambiguator is **kblack's Device Integrity row**: does it list `MEE
 4. **Third opinion:** `gr.nikolasspyr.integritycheck` shows the three labels explicitly (no composite score), but the log flagged it as flaky (fired no request on one run) — trust it only when its JSON is populated.
 5. **Ground truth is the work app:** after a cooldown, test Microsoft Authenticator / Company Portal sign-in. Checker scores are proxies; the target app is what matters.
 6. **Keep in view:** PIF Build-spoof into DroidGuard is reported working this session on a fresh `gms.unstable` fork. If the Device row is still `NO_INTEGRITY` despite that, the remaining blocker is root-hiding (SUSFS `sus_path` registration for `/system/bin/su`, `/data/adb`, etc.) per the earlier SUSFS sections — not the checker choice.
+
+### UPDATE 2026-12-14 ~13:02 — RESOLVED: Basic Integrity IS PASSING (kblack Device row read directly; supersedes the "~12:55 composite" analysis)
+Unlocked the device and read kblack ("Play Integrity Check", `com.kblack.demo_play_integrity_api`) **Device Integrity row directly** (screenshot evidence), then tapped **Check** for a fresh result (timestamp advanced 13:01→13:02, no `429`/IntegrityException in logcat):
+- **✅ Meets Basic Integrity (GREEN CHECK)**
+- ❌ Meets Device Integrity (red X)
+- ❌ Meets Strong Integrity (red X)
+- App Recognition ✅, App Licensing ✅.
+
+**CORRECTION to the ~12:55 section:** the subagent assumed the composite 60 implied an empty `deviceIntegrity`. The actual Device Integrity row DISPROVES that — `MEETS_BASIC_INTEGRITY` is explicitly PASSING. (The "Model CPH2655" shown is the app's local Build readout, not the token's spoofed value.)
+
+**Reconciliation of the two checkers:**
+- **kblack uses the STANDARD Integrity API** (`StandardIntegrityManager`/`prepareIntegrityToken`, warm token) — the CURRENT API that real apps use. It reports **Basic = PASS**.
+- **SPIC uses the deprecated CLASSIC Integrity API** (local nonce + local decode). It reported `NO_INTEGRITY` — a **FALSE NEGATIVE**, from classic-API deprecation/degradation and/or the ~10 checks fired today (429 throttling). SPIC is NOT the trustworthy readout here; the standard-API result is.
+- Net: **AlwaysStrong rollback WORKED for Basic.** The entire session's `NO_INTEGRITY` was a SPIC/classic-API artifact. The original "regression 60→0" was SPIC dropping to 0 while the standard-API Basic verdict was fine (the kblack 60 held throughout).
+
+**Current state (good):** MEETS_BASIC_INTEGRITY ✅ with AlwaysStrong active. DEVICE/STRONG still fail — expected: they require real hardware-backed key attestation; AlwaysStrong's TEESimulator provides a *software* keybox that Google does not honor for Device/Strong on this hardware. Hiding root / SUSFS is NOT needed for Basic (it passes with su visible — su-visibility was a red herring for Basic, as the earlier caveat suspected).
+
+**Guidance for the user / next agent:**
+1. **Trust the STANDARD-API checker (kblack), not SPIC's classic-API decode.** For a definitive read, use kblack's Device Integrity ROW (not the composite score).
+2. **Ground truth = the real target app.** Most banking/enterprise apps require **MEETS_DEVICE_INTEGRITY**, which is NOT passing. If the user's app only needs Basic, they are good now. If it needs Device, that needs genuine hardware attestation (a valid, unrevoked hardware keybox) — software TEESimulator won't satisfy it; see the STACK 2 / Device-Strong sections.
+3. No further module swapping or kernel work is warranted for Basic — it passes.
