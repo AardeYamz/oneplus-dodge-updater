@@ -503,3 +503,87 @@ What was actually misconfigured in the earlier manual attempts: fingerprint drif
 Device Integrity depends on the **keybox provenance**, not the module wrapper. AlwaysStrong's keybox is the shared `evoker.qzz.io`/`@keyboxstrong` pool; Specter's is the shared kowx712 pool. Both are heavily-reused public keyboxes that Google **soft-bans for Device** even though the chain is unrevoked (confirmed in the 13:10 section). A modular stack using any shared-pool keybox → **same server-side denial**. Device needs a **private, unrevoked, un-shared** keybox (scarce/paid, cat-and-mouse) regardless of which modules wrap it. So swapping modules will not get Device.
 
 **Recommendation:** AlwaysStrong already delivers the ceiling achievable with a shared keybox (Basic ✅), and does it with less manual upkeep (auto keybox+fingerprint refresh, prop unify, conflict scan, watchdogs). A correctly-built modular stack can **match** Basic but offers **no Device advantage** and more maintenance. Only move to modular for flexibility; for the result, stay on AlwaysStrong. The single thing that would change Device — a private keybox — is independent of this choice.
+
+---
+
+## ATTEMPT 2 — 2026-12-14 (from ~13:20): remove everything, then add back one module at a time
+
+**Method** (from the "Modern Root Hiding Simplified" Reddit guide): turn off every root-hiding and integrity module, check the bare rooted device, then add the modules back in the guide's order (NeoZygisk → TrickyStore-OSS + keybox → PIF → HMA-OSS). Reboot and check cold after each step, and change one thing at a time.
+**Instrument:** kblack "Play Integrity Check" (`com.kblack.demo_play_integrity_api`, standard API), reading the **Device Integrity row** only. Before each check, `gms.unstable` is killed so DroidGuard forks fresh (`/data/local/tmp/pi2/killdg.sh`). Checks are spaced 10+ minutes apart.
+
+### Starting state (13:20, before any change)
+- Modules (all enabled): NeoZygisk v2.4 (289 debug, `zygisksu`), AlwaysStrong v1.0.5 (`tricky_store`), HMA-OSS Zygisk oss-179, VBMeta Disguiser v1.4.0, Vector v2.2 (3080), Encore Tweaks 5.2.2 (performance only, not an integrity module, so it stays on throughout).
+- Last verdict on this state (13:02, kblack Device row): Basic ✅ / Device ❌ / Strong ❌.
+- Other things that act at boot outside the module list: `/data/adb/service.d/vd_bl_props_reset.sh` is left behind by VBMeta Disguiser and resetprops the bootloader props even when the module is disabled. For a clean baseline it is moved into the backup dir. `post-fs-data.d/.nohello_cleanup.sh` and `boot-completed.d/hmaoss.sh` only rewrite `module.prop` descriptions, so they stay.
+- KSU-Next features (`ksud feature list`): `su_compat` ENABLED, `kernel_umount` disabled (NeoZygisk manages it), `selinux_hide` enabled.
+- Every module zip on the device is the latest release (checked against GitHub 13:23): TrickyStore-OSS v3.1.0, PlayIntegrityFork v19, KOWX712 PIF v4.9-inject-s, NeoZygisk v2.4, TEESimulator-RS v6.0.1-282, HMA-OSS oss-179.
+
+**Backups (reversible, taken before any change):** `/data/local/tmp/pi-attempt2-backup-20261214/` (root-only, 0700) holds tgz copies of every module dir (`module-tricky_store-alwaysstrong.tgz` sha256 `793b4ffc…`, plus zygisksu, hma_oss_zygisk, vbmeta_disguiser, zygisk_vector, encore), all of `/data/adb/tricky_store` (`data-adb-tricky_store.tgz` sha256 `b62507a8…`, which includes both keyboxes), and `/data/adb/pif.prop`. To restore AlwaysStrong: `rm -rf /data/adb/modules/tricky_store && tar -xzf …/module-tricky_store-alwaysstrong.tgz -C /data/adb/modules && tar -xzf …/data-adb-tricky_store.tgz -C /data/adb`, then reboot.
+
+### Keybox audit (13:23, no device change)
+Only the **public certificate chains** were extracted from the keyboxes. They were checked against Google's live attestation CRL (`android.googleapis.com/attestation/status`, 191,852 bytes):
+
+| File | Chain | Leaf expires | On CRL? |
+|---|---|---|---|
+| `keybox.xml` (AlwaysStrong pool, active) | ECDSA, 4 certs: `O=TEE, CN=90e5560d…` ← Droid CA3 ← Droid CA2 ← Key Attestation CA1 | **2026-12-16** (2 days) | No |
+| `keybox.xml.bak` (13 Dec, Specter "TAKR 64") | ECDSA, 5 certs: `CN=Android Keystore Key` ← `O=StrongBox, CN=bbe4db96…` ← Droid CA3 ← CA2 ← CA1 | 2026-12-24 | No |
+| `keybox2.xml`, `keybox3.xml` | placeholders (no certs) | n/a | n/a |
+
+Both are **RKP-issued chains** (Droid CA2/CA3 intermediates), not classic factory keyboxes. RKP attestation certs are short-lived and tied to one physical device, which makes them easy for Google to deny on the server side without listing them on the public CRL. `keybox.xml.bak` is also malformed as a keybox: its first cert is an ordinary attested key, not an attestation key, so any chain signed with it carries an extra, wrong level. Neither file has an RSA key. **No private or factory keybox is on the device.**
+
+**Note on `/system/bin/su`:** `su_compat` is KSU-Next's sucompat hook, and it is what makes `/system/bin/su` show up. The kernel shows that path only to uids that have been granted root. Every earlier "su is visible" test ran as uid 0 or uid 2000 (shell), and shell has been granted root here, so those tests could not show what an ordinary app sees. GMS (uid 10150, `allow_su: false`) should not see it. That fits Basic passing with su "visible", and it is one more reason su visibility was a red herring.
+
+**How the verdict is read:** kblack's `{}` (Json) button in the top bar shows the decoded standard-API payload, including `deviceIntegrity.deviceRecognitionVerdict` and `requestDetails.timestampMillis`. That timestamp proves the result is fresh and not a cached token. Every verdict below was read there. Helper scripts live on the device in `/data/local/tmp/pi2/` (`status.sh`, `killdg.sh`, `s0_baseline.sh`, `s1_neozygisk.sh`, `s2_trickystore.sh`).
+
+### Step −1 — starting state, cold (13:26:55)
+`gms.unstable` was killed, then kblack Check was run. Result: `deviceRecognitionVerdict: [MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED. **Basic ✅ / Device ❌ / Strong ❌**, the same as 13:02.
+
+### Step 0 — bare rooted baseline (reboot 13:28, check 13:36:07)
+Disabled (not removed) `zygisksu`, `tricky_store` (AlwaysStrong), `hma_oss_zygisk`, `vbmeta_disguiser` and `zygisk_vector`, and moved `vd_bl_props_reset.sh` aside. Encore stayed on. After the reboot nothing spoofs: `ro.boot.verifiedbootstate=orange`, `vbmeta.device_state` empty, real `ro.build.version.security_patch=2026-12-01`, real fingerprint `OnePlus/CPH2653EEA/OP5D55L1:16/BP2A.250605.015/...`.
+- **Verdict: `deviceIntegrity: {}` (NO_INTEGRITY)**. `appRecognitionVerdict` and `appLicensingVerdict` are both **UNEVALUATED**, which is what Google returns when it does not trust the device at all. **Basic ❌ / Device ❌ / Strong ❌.**
+- **New finding (logcat during the check):** Finsky's own hardware key attestation **fails on the bare device**: `Finsky: Retry: integrity key attestation record generation failed`, with keystore2 `security_level.rs:805` errors. Finsky asks the real KeyMint for **ID attestation** with `ATTESTATION_ID_BRAND/MANUFACTURER=OnePlus`, `DEVICE=OP5D55L1`, `PRODUCT=CPH2653`, `MODEL=CPH2653`. Those are the values LineageOS reports, but this handset is a **CPH2655**. KeyMint refuses to attest IDs that don't match the ones provisioned at the factory. That is very likely why TrickyStore keeps reporting `teeBroken=true`: the real TEE isn't broken, it rejects mismatched IDs. It makes no difference to Device either way, because the real TEE would also report the unlocked bootloader. It is still worth knowing.
+- Interpretation: on the bare device even Basic fails. So the earlier Basic pass came entirely from the module stack, and the next steps show which module provides it.
+
+### Step 1 — + NeoZygisk v2.4 (reboot 13:37, check 13:43:37)
+`ksud module enable zygisksu`, then reboot. NeoZygisk initialised properly: `zygiskd64` is running and logcat shows `zygisk-core64` hooking `nativeForkAndSpecialize` and unmapping `libzygisk.so` after specialize. No Zygisk modules are loaded yet.
+- **Verdict: `deviceIntegrity: {}`, app and licensing UNEVALUATED.** **Basic ❌ / Device ❌ / Strong ❌.** That is the same as the baseline, as expected: NeoZygisk only loads other modules.
+
+### Step 2 — + TrickyStore-OSS v3.1.0 (installed 13:44)
+`ksud module install Tricky-Store-OSS-v3.1.0-172-41383f5-Release.zip`. It installs into the `tricky_store` slot and replaces the disabled AlwaysStrong (the backup tgz restores it). The installer keeps the existing `/data/adb/tricky_store/keybox.xml` (the unrevoked AlwaysStrong-pool RKP keybox, sha256 `faf7f0fa…`) and `target.txt` (608 apps, GMS and Vending included).
+- Following the guide's "Get security patch date + save", `security_patch.txt` was set to the device's real patch levels: `system=2026-12-01`, `vendor=2026-09-01`, `boot=2026-12-01`. The original (`2026-11-05` for all three, AlwaysStrong's spoof) is saved as `security_patch.txt.orig` in the backup dir.
+- After the reboot (13:45) the `TrickyStoreOSS` daemon wasn't in `ps` at first. It may simply not have started yet when the status check ran. It was started by hand with `nohup sh /data/adb/modules/tricky_store/service.sh &`. From then on it intercepts keystore and serves GMS (uid 10150) keys in software (`createOperation: serving software operation`).
+- **Verdict (13:46:31): `deviceRecognitionVerdict: [MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED.** **Basic ✅ / Device ❌ / Strong ❌.**
+- **Interpretation, and the key finding of this attempt:** **Basic comes from TrickyStore + the keybox alone, with no PIF and no Pixel fingerprint.** The device is still reporting its real OnePlus `CPH2653EEA` fingerprint. Google's current verdict model (2025+) grades Basic on Android 13+ largely from key attestation, and a chain that is signed by an unrevoked keybox and claims a locked, verified boot is enough for it. Device still fails with the same keybox. That isolates Device to the keybox's standing with Google, not to fingerprint or hiding.
+
+### Step 3 — + PlayIntegrityFork v19 + autopif4 (installed 13:47, reboot, autopif 13:48, check 13:48:43)
+`ksud module install PlayIntegrityFork-v19.zip`, then reboot. This time the TrickyStoreOSS daemon **did start by itself at boot** (pid 2731), so the step-2 hiccup was only a slow start. `zygiskd64-playintegrityfix` is running. Then `autopif4.sh` ran: it picked **Pixel 7 Pro / cheetah_beta CANARY ZP11.261016.008**, patch 2026-11-05, `DEVICE_INITIAL_SDK_INT=33`, spoofProvider=0 and spoofSignature=0, with an estimated expiry of 2026-12-16. It also **rewrote TrickyStore's `security_patch.txt`** to `system=202611` (vendor and boot left alone), and it killed `gms.unstable` and Vending itself. The guide's second reboot was skipped, because autopif's built-in kill already gives a fresh DroidGuard fork, and the check killed `gms.unstable` once more anyway.
+- **Verdict (13:48:43): `[MEETS_BASIC_INTEGRITY]`**, PLAY_RECOGNIZED, LICENSED. **Basic ✅ / Device ❌ / Strong ❌**, the same as step 2.
+- Interpretation: **PIF adds nothing on top of TrickyStore + keybox here.** The Pixel fingerprint neither unlocks Device nor breaks Basic. The Device ceiling is set by the keybox.
+
+### Step 4 — + HMA-OSS Zygisk oss-179 (reboot 13:50)
+`ksud module enable hma_oss_zygisk`, then reboot.
+- The first check after the reboot (13:52) was still loading after 25 s, and the Json view said "No data available". That was the app being slow, not a verdict, and it was not recorded. The re-run gave the real result.
+- **Verdict (13:53:08): `[MEETS_BASIC_INTEGRITY]`**, PLAY_RECOGNIZED, LICENSED. **Basic ✅ / Device ❌ / Strong ❌.** As expected, HMA-OSS only hides the app list from target apps and has no effect on Play Integrity.
+
+### Step 5 — keybox swap (no reboot; TrickyStore-OSS reloads `keybox.xml` live: "Successfully updated 1 keyboxes")
+- **5a, 13:54:11:** `keybox.xml.bak` (Specter TAKR 64, the malformed 5-cert StrongBox chain) was swapped in. **Verdict: `deviceIntegrity: {}`, app and licensing UNEVALUATED. Nothing passes.** A broken keybox costs even Basic.
+- **5b, 13:55:12:** the pool keybox was restored (sha256 `faf7f0fa…`). **Verdict: `[MEETS_BASIC_INTEGRITY]` again.** That rules out rate limiting as the cause of 5a. There was no 429 in any of today's ten kblack checks spread over 30 minutes; the standard API was not throttled at this rate.
+
+### ATTEMPT 2 — CONCLUSIONS
+| Step | Modules active (plus Encore) | Basic | Device | Strong |
+|---|---|---|---|---|
+| −1 | AlwaysStrong + NeoZygisk + HMA + VBMeta + Vector | ✅ | ❌ | ❌ |
+| 0 | none | ❌ (UNEVALUATED) | ❌ | ❌ |
+| 1 | NeoZygisk | ❌ (UNEVALUATED) | ❌ | ❌ |
+| 2 | + TrickyStore-OSS + pool keybox | ✅ | ❌ | ❌ |
+| 3 | + PIF v19 (Pixel 7 Pro canary) | ✅ | ❌ | ❌ |
+| 4 | + HMA-OSS | ✅ | ❌ | ❌ |
+| 5a | same, malformed TAKR keybox | ❌ (UNEVALUATED) | ❌ | ❌ |
+| 5b | same, pool keybox restored | ✅ | ❌ | ❌ |
+
+1. **The keybox is the only variable that changed any verdict.** Pool keybox: Basic. Malformed keybox: nothing. No keybox stack: nothing. NeoZygisk, PIF (with a fresh Pixel canary fingerprint), HMA-OSS, VBMeta Disguiser and Vector each made **no difference** to any level. Root hiding is not what limits this device.
+2. **Device and Strong are blocked by the keybox's standing with Google.** The pool keybox is unrevoked on the public CRL, but Google evidently doesn't trust it for Device; it is a shared, leaked RKP chain. This matches the 13:10 diagnosis. No module combination gets past it. **Getting above Basic needs a keybox Google currently honours for Device (private or freshly leaked).** That keybox has to be sourced by the user. We do not download keyboxes from untrusted sites on their behalf.
+3. **Time-critical:** the pool keybox's leaf cert **expires 2026-12-16** (2 days). TrickyStore-OSS does **not** auto-refresh keyboxes; AlwaysStrong did, hourly from its pool. Once the leaf expires, Basic will most likely drop to nothing, like step 5a. Either restore AlwaysStrong (backup tgz, commands at the top of this attempt) to get auto-refresh back, or put a new keybox in `/data/adb/tricky_store/keybox.xml` before 16 Dec. TrickyStore-OSS reloads the file live.
+4. Side findings: (a) on stock IDs, the real KeyMint refuses Finsky's ID attestation because LineageOS reports CPH2653 and the handset is a CPH2655. That likely explains `teeBroken`. (b) `/system/bin/su` comes from KSU-Next `su_compat` and is visible only to root-granted uids. (c) `autopif4.sh` rewrites TrickyStore's `security_patch.txt` (`system=202611`).
+
+**State left on the device (13:56):** NeoZygisk v2.4, TrickyStore-OSS v3.1.0 (pool keybox, target.txt unchanged), PlayIntegrityFork v19 (Pixel 7 Pro canary fingerprint), HMA-OSS oss-179 and Encore are enabled. VBMeta Disguiser and Vector are **disabled**. `vd_bl_props_reset.sh` is still in the backup dir, not in `service.d`. AlwaysStrong was replaced but can be restored from `/data/local/tmp/pi-attempt2-backup-20261214/`. The verdict in this state is **Basic ✅**, the same as before the attempt.
