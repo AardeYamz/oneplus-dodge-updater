@@ -587,3 +587,23 @@ Disabled (not removed) `zygisksu`, `tricky_store` (AlwaysStrong), `hma_oss_zygis
 4. Side findings: (a) on stock IDs, the real KeyMint refuses Finsky's ID attestation because LineageOS reports CPH2653 and the handset is a CPH2655. That likely explains `teeBroken`. (b) `/system/bin/su` comes from KSU-Next `su_compat` and is visible only to root-granted uids. (c) `autopif4.sh` rewrites TrickyStore's `security_patch.txt` (`system=202611`).
 
 **State left on the device (13:56):** NeoZygisk v2.4, TrickyStore-OSS v3.1.0 (pool keybox, target.txt unchanged), PlayIntegrityFork v19 (Pixel 7 Pro canary fingerprint), HMA-OSS oss-179 and Encore are enabled. VBMeta Disguiser and Vector are **disabled**. `vd_bl_props_reset.sh` is still in the backup dir, not in `service.d`. AlwaysStrong was replaced but can be restored from `/data/local/tmp/pi-attempt2-backup-20261214/`. The verdict in this state is **Basic ✅**, the same as before the attempt.
+
+### Step 6 — consistency experiment (17:28–17:33): one Pixel 7 Pro profile across attestation IDs, props and PIF
+**Hypothesis:** Device was failing because the forged profile contradicted itself, not because Google denies the pool keybox. Before this step the layers disagreed: DroidGuard saw the PIF Pixel 7 Pro. Finsky's key-attestation ID tags said OnePlus `CPH2653`, taken from `ro.product.{system,vendor,product}.model`. `ro.product.model` and the odm props said `CPH2655`. Vending's Build wasn't spoofed at all.
+
+**Substitutions (both requested modules turned out unsuitable):**
+- *PlayIntegrityFixNext*: `daboynb/PlayIntegrityNEXT` has been **archived since 2024-10**, and chiteroman's repo is gone. The maintained successor of that line is **KOWX712 PlayIntegrityFix v4.9-inject-s** (latest release, zip sha256 `bc7a9d92…`). It replaced osm0sis v19 in the `playintegrityfix` slot, so only one PIF is active. osm0sis's `custom.pif.prop` is backed up.
+- *DeviceIdChanger* (`sidex15/deviceidchanger`) only changes the **SSAID/Android ID**. It doesn't touch attestation IDs or build props, so it can't make the profile consistent. Not installed. Vector wasn't needed, so it stays disabled.
+
+**What was set:**
+- KOWX712 `pif.prop` and `/data/adb/pif.prop` are identical: `google/cheetah_beta/cheetah:CANARY/ZP11.261016.008/16754936`, MODEL=Pixel 7 Pro, BRAND/PRODUCT/DEVICE set, `SECURITY_PATCH=2026-11-05`, SDK 33, **`spoofVendingBuild=true`**, `DEBUG=true`. The previous `/data/adb/pif.prop` is in the backup dir as `data-adb-pif.prop.pre-consistency`.
+- New `/data/adb/post-fs-data.d/pi2_attest_ids.sh` resetprops `ro.product.{brand,manufacturer,model,device,name}_for_attestation` to `google / Google / Pixel 7 Pro / cheetah / cheetah` before zygote starts. Android's `Build.*_FOR_ATTESTATION` reads exactly those props, so the key-attestation ID tags match the Pixel profile, and nothing else on the system changes. Delete the file and reboot to undo.
+- Unchanged: the pool keybox in TrickyStore-OSS (sha256 `faf7f0fa…`) and `security_patch.txt` (`system=202611`).
+
+**Verification:** after the reboot, `getprop` shows all five `_for_attestation` props set. On a fresh `gms.unstable` fork (pid 9579), PIF logs `Set 'MODEL' to 'Pixel 7 Pro'`, FINGERPRINT=cheetah_beta…, `[PROP-VIRT] installed 10 overrides`. TrickyStoreOSS serves GMS's `checkin_attestation` keypair from the keybox.
+
+**Verdict:** the first check after boot sat on kblack's loading screen ("No data available"), which is app slowness, so it wasn't recorded. Two real reads followed: **17:31:26** and **17:32:37** (the second with PIF injection confirmed in logcat). Both were **`[MEETS_BASIC_INTEGRITY]`**, PLAY_RECOGNIZED, LICENSED. **Basic ✅ / Device ❌ / Strong ❌.** No 429.
+
+**Interpretation:** an internally consistent Pixel profile doesn't lift the cap. Combined with steps 2–5, where Basic was present or absent depending only on the keybox, this **confirms the pool keybox itself is what's blocking Device**. The only remaining path to Device or Strong is a keybox Google currently honours (private, or freshly leaked and unflagged), sourced by the user.
+
+**State left on the device:** NeoZygisk, TrickyStore-OSS (pool keybox), **KOWX712 PIF v4.9-inject-s (Pixel 7 Pro)**, HMA-OSS and Encore are enabled. `pi2_attest_ids.sh` is active. VBMeta Disguiser and Vector are disabled. Verdict: Basic ✅. The pool keybox's 2026-12-16 expiry warning from the attempt-2 conclusions still applies.
