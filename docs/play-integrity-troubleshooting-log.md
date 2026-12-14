@@ -398,3 +398,34 @@ Installed AlwaysStrong v1.0.5 (`id=tricky_store`, authors Evokerr/JingMatrix/Eng
 - Need a complete, unrevoked keybox with RSA key block (not TAKR 64)
 - Options: wait for Specter fix, source keybox manually, or try newer TrickyStore-OSS
 - Consider IsolPolicy module for isolated process SELinux contexts on Android 17
+
+## UPDATE 2026-12-14 ~12:55 — The "score 60" is a COMPOSITE, not MEETS_BASIC_INTEGRITY (kblack checker analysis)
+
+A second checker reporting ~60 while SPIC shows NO_INTEGRITY was investigated empirically (device on AlwaysStrong v1.0.5). **Finding: the "60" is a composite "Secure" score, and does NOT by itself mean Basic is passing.** All evidence below is request-free (no fresh integrity check fired; device auto-locked mid-analysis).
+
+### Which app shows ~60
+- **`com.kblack.demo_play_integrity_api`** ("Play Integrity Check" by kblack). It was foreground and by far the most-used checker today (22 launches, last used 12:51), vs SPIC (`com.henrikherzig.playintegritychecker`) 8 launches and `gr.nikolasspyr.integritycheck` 2. Other installed checkers (com.byxiaorun.detector, com.reveny.nativecheck, com.eltavine.duckdetector, icu.nullptr.applistdetector) were idle.
+
+### How kblack checks (from its pulled APK `base.apk`, 7.55 MB, static analysis)
+- Uses **both** the classic (`IntegrityTokenRequest` / `requestIntegrityToken`) and standard (`StandardIntegrityManager` / `prepareIntegrityToken` / `requestHash`, `cloudProjectNumber`) Play Integrity APIs.
+- **Firebase/GCP-backed, ad-supported** consumer app (gmp_app_id `1:683679993739:android:...`, AdMob, Crashlytics, RemoteConfig). Not a self-contained local-decode tool like SPIC.
+- Presents a **composite "Secure" score out of 100** (layout id `constraintTextScore`; strings "score", "out of", "percent", "Secure") aggregated across **three separately-shown categories**: **App Integrity**, **App Licensing Verdict**, **Device Integrity** (labels `MEETS_BASIC/DEVICE/STRONG_INTEGRITY`, `LICENSED/UNLICENSED`, `PLAY_RECOGNIZED/UNRECOGNIZED_VERSION`).
+- **Persists no verdict to disk** — its `shared_prefs`/`files`/`databases` hold only AdMob/Firebase/analytics (verified). The 60 lives only on screen / in memory, and standard-API tokens (`prepareIntegrityToken`) can be **warm/cached**, so the score may reflect an earlier device state.
+
+### Why "60" is NOT proof that MEETS_BASIC_INTEGRITY passes
+- **App Integrity (`PLAY_RECOGNIZED`) and App Licensing (`LICENSED`) pass trivially** for any Play-installed app with a signed-in account — independent of root / device tampering. A composite that counts those two can sit around 60 **even when Device Integrity is empty (`NO_INTEGRITY`)**. So "60" is fully consistent with the device still failing.
+- The authoritative device signal is the **`deviceIntegrity` array**. SPIC (classic API + local nonce + **local decode**) reads it directly and reports `NO_INTEGRITY`. On the evidence available, SPIC is the more trustworthy readout of DEVICE recognition, and the kblack "60" most plausibly means **App + Licensing pass while Device = NO_INTEGRITY**.
+- Caveat on the historical claim: the "AlwaysStrong = Basic, score 60" note in Path B is the **same kblack composite** and may likewise never have meant `MEETS_BASIC_INTEGRITY`. Re-verify via the Device Integrity row, not the score.
+
+### Not yet 100% settled (one datum decides it)
+The single disambiguator is **kblack's Device Integrity row**: does it list `MEETS_BASIC_INTEGRITY`, or is it empty/`NO_INTEGRITY`? That requires the screen **unlocked**. The device auto-locked at 12:54 during this analysis; per the standing rule (and the earlier note that keystore super keys are biometric-encrypted), no screen-read or check was done on the locked device — **paused for user unlock**.
+
+### Ordered plan for the user
+1. **Unlock the device** (checks misbehave while locked; keystore super keys are biometric-encrypted).
+2. **Open kblack and read the DEVICE INTEGRITY row only** (ignore the composite score):
+   - Lists `MEETS_BASIC_INTEGRITY` → **Basic IS passing**; SPIC's `NO_INTEGRITY` is the false negative (SPIC-specific decode, HTTP 429, or a stale SPIC result). Trust the device row and confirm with the real target app.
+   - Empty / `NO_INTEGRITY` → **Basic is NOT passing**; the 60 is just App + Licensing. SPIC is correct — continue root-hiding + PIF Build-spoof work.
+3. **Respect the 429 budget** (~10 checks fired today): wait 30–60 min, then fire **one** fresh check each in SPIC (classic, local nonce, local decode) and kblack, back-to-back, and compare their Device Integrity rows. Watch logcat for `429`/`IntegrityException`; an empty JSON = throttled, not a real verdict.
+4. **Third opinion:** `gr.nikolasspyr.integritycheck` shows the three labels explicitly (no composite score), but the log flagged it as flaky (fired no request on one run) — trust it only when its JSON is populated.
+5. **Ground truth is the work app:** after a cooldown, test Microsoft Authenticator / Company Portal sign-in. Checker scores are proxies; the target app is what matters.
+6. **Keep in view:** PIF Build-spoof into DroidGuard is reported working this session on a fresh `gms.unstable` fork. If the Device row is still `NO_INTEGRITY` despite that, the remaining blocker is root-hiding (SUSFS `sus_path` registration for `/system/bin/su`, `/data/adb`, etc.) per the earlier SUSFS sections — not the checker choice.
