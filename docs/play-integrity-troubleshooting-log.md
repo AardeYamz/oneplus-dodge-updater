@@ -4,14 +4,16 @@
 **ROM:** LineageOS, Android 17
 **Root:** KernelSU Next
 
-## Current Status (as of 2026-12-14 04:30)
+## Current Status (RESOLVED as of 2026-12-14 ~13:20)
 
-- **MEETS_BASIC_INTEGRITY**: FAIL
-- **MEETS_DEVICE_INTEGRITY**: FAIL
-- **MEETS_STRONG_INTEGRITY**: FAIL
-- **SPIC Score**: 0 Secure
-- **Regression**: Was 60 (basic passing) with AlwaysStrong; dropped to 0 after module swap
-- **Model shown by SPIC**: CPH2655 (real device — Build fields NOT spoofed)
+> ⚠️ **Read the UPDATE sections at the BOTTOM of this doc (~13:00–13:20) for the full resolution.** Most "FAIL" readings earlier in this log were **SPIC false-negatives** (SPIC uses the deprecated classic Integrity API + was 429-throttled). Do NOT trust them.
+
+- **MEETS_BASIC_INTEGRITY**: ✅ **PASS** — verified via **kblack "Play Integrity Check"** (`com.kblack.demo_play_integrity_api`, current STANDARD Integrity API) Device Integrity row, fresh check 13:02.
+- **MEETS_DEVICE_INTEGRITY**: FAIL — **server-side**. Keybox is valid + unrevoked (full chain checked vs Google CRL) and the local attestation stack works; Google **soft-bans the shared `@keyboxstrong` pool keybox** for Device. Fix = a **PRIVATE, unrevoked keybox**; module choice is irrelevant.
+- **MEETS_STRONG_INTEGRITY**: FAIL — same keybox-provenance reason (+ needs genuine hardware TEE).
+- **Active config**: **AlwaysStrong v1.0.5** (`id=tricky_store`; integrated TEESimulator-RS + PlayIntegrityFork + keybox/fingerprint auto-refresh). Fingerprint: Pixel 6a / bluejay / SDK 32 / patch 2026-11-05.
+- **⚠️ How to measure:** use **kblack's Device Integrity ROW** (standard API), NOT SPIC (deprecated classic API → false negatives) and NOT kblack's composite "score" (App+Licensing pass regardless of root, so ~60 ≠ Basic).
+- **The old "regression 60→0" was a MISREAD:** the 60 is kblack's composite; Basic was passing on the standard API throughout. Root-hiding / SUSFS / kernel flash were **never needed for Basic** (su-visibility was a red herring).
 
 ---
 
