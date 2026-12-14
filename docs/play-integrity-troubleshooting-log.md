@@ -607,3 +607,9 @@ Disabled (not removed) `zygisksu`, `tricky_store` (AlwaysStrong), `hma_oss_zygis
 **Interpretation:** an internally consistent Pixel profile doesn't lift the cap. Combined with steps 2–5, where Basic was present or absent depending only on the keybox, this **confirms the pool keybox itself is what's blocking Device**. The only remaining path to Device or Strong is a keybox Google currently honours (private, or freshly leaked and unflagged), sourced by the user.
 
 **State left on the device:** NeoZygisk, TrickyStore-OSS (pool keybox), **KOWX712 PIF v4.9-inject-s (Pixel 7 Pro)**, HMA-OSS and Encore are enabled. `pi2_attest_ids.sh` is active. VBMeta Disguiser and Vector are disabled. Verdict: Basic ✅. The pool keybox's 2026-12-16 expiry warning from the attempt-2 conclusions still applies.
+
+### Step 7 — NeoZygisk → ZygiskNext v1.5.3 (17:35–17:40)
+ZygiskNext v1.5.3 (`Zygisk-Next-1.5.3-880-22a1bf5-release.zip`, sha256 `186a0a26…` matching GitHub's asset digest) was installed. It uses the same module id `zygisksu`, so it replaced NeoZygisk; `module-zygisksu.tgz` in the backup dir restores NeoZygisk. Everything else stayed as in step 6.
+- ZygiskNext initialised: `znctl status` shows `zygote_states:1`, `inject_state:1`, root KernelSU, `enforce_denylist:2` (just_umount). Module description: `[✅zygote, Root: ✅KernelSU, UM, AM, ZL]`. `zn-zygisk-companion64 playintegrityfix` is running, HMA-OSS reports its system service loaded, and TrickyStoreOSS is up.
+- The first check (17:37) is void: the screen locked mid-check and the screenshot shows the keyguard. Two real checks followed: **17:38:05** and **17:39:35**. In the second, a fresh `gms.unstable` fork (pid 7444) logged `PIF: Set 'MODEL' to 'Pixel 7 Pro'`, so injection works under ZygiskNext. **Both gave `[MEETS_BASIC_INTEGRITY]`. Basic ✅ / Device ❌ / Strong ❌.**
+- Interpretation: the Zygisk implementation makes no difference, as expected. Injection was never the limit; the keybox is.
