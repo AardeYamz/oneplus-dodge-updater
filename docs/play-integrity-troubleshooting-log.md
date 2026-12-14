@@ -613,3 +613,69 @@ ZygiskNext v1.5.3 (`Zygisk-Next-1.5.3-880-22a1bf5-release.zip`, sha256 `186a0a26
 - ZygiskNext initialised: `znctl status` shows `zygote_states:1`, `inject_state:1`, root KernelSU, `enforce_denylist:2` (just_umount). Module description: `[✅zygote, Root: ✅KernelSU, UM, AM, ZL]`. `zn-zygisk-companion64 playintegrityfix` is running, HMA-OSS reports its system service loaded, and TrickyStoreOSS is up.
 - The first check (17:37) is void: the screen locked mid-check and the screenshot shows the keyguard. Two real checks followed: **17:38:05** and **17:39:35**. In the second, a fresh `gms.unstable` fork (pid 7444) logged `PIF: Set 'MODEL' to 'Pixel 7 Pro'`, so injection works under ZygiskNext. **Both gave `[MEETS_BASIC_INTEGRITY]`. Basic ✅ / Device ❌ / Strong ❌.**
 - Interpretation: the Zygisk implementation makes no difference, as expected. Injection was never the limit; the keybox is.
+
+---
+
+## ATTEMPT 2 — PHASE 3 REBUILD (2026-12-14, 17:40–18:11): wipe everything, rebuild from scratch with the ReZygisk-guide stack
+
+At the user's request the whole modular stack was removed and rebuilt from a clean slate with an older guide's stack (ReZygisk + Treat Wheel instead of NeoZygisk), at the latest version of every module (per the tech-currency rule, not the guide's pinned versions). One layer at a time, reboot and verify after each.
+
+### Phase 1 — clean slate (17:40–17:43)
+- **Full fresh backup first:** `/data/local/tmp/pi3-backup-20261214-174148/` (root-only). Holds `data-adb-modules.tgz` (every module dir, sha256 `6699c338…`), `data-adb-integrity-data.tgz` (`tricky_store`, `pif.prop`, boot-script dirs, lspd, etc., sha256 `93d478c2…`), `data-misc-hma.tgz`, `hma-app-data.tgz`, `hma_oss_manager.apk`, and the SUSFS autoload state. The earlier `pi-attempt2-backup-20261214` dir was preserved untouched.
+- **Removed:** ZygiskNext, TrickyStore-OSS, PIF, HMA-OSS (+ manager app), VBMeta Disguiser, Vector — modules and their data (`/data/adb/tricky_store`, `pif.prop`, `lspd`, `vbmeta_disguiser`, `zygisksu`, `/data/misc/hide_my_applist_*`). Also cleared stale leftovers (specter, nohello, susfs4ksu, VerifiedBootHash) and the scripts added earlier (`pi2_attest_ids.sh`, the hma/zn/nohello cleanup scripts). SUSFS guard-LKM autoload disabled.
+- **Kept:** KernelSU-Next and Encore.
+- **Confirmed clean after reboot:** module list = Encore only; no zygisk/tricky/lspd processes; HMA app gone; verifiedbootstate=orange. (No integrity check — the bare state is already known NO_INTEGRITY from steps 0–1.)
+
+### Phase 2 — rebuild, latest versions, verify each layer
+All zips downloaded fresh from GitHub, sha256 verified against the release asset digest.
+
+| Layer | Module | Version | Verified after reboot |
+|---|---|---|---|
+| a. SUSFS | — | **SKIPPED** | Needs a `CONFIG_KSU_SUSFS` GKI kernel; ruled out on this device (no compatible prebuilt, bootloop risk). No kernel/boot flashed. |
+| b. Zygisk | **ReZygisk** | v1.0.0 (515) | `[Monitor: ✅, ReZygisk 64-bit: ✅]`; zygiskd64 + zygisk-ptrace64 running |
+| c. Hiding helper | **Treat Wheel** | 0.0.11 | companion `zygiskd64-treat_wheel` running |
+| d. Attestation | **TrickyStore-OSS** + **Tricky Addon (KOWX712)** | v3.1.0 + v4.4 | daemon serves keystore; Addon `TA_utl` present. Pool keybox (sha256 `faf7f0fa…`) + 608-app target list restored from backup; patch dates set to real values |
+| e. Build spoof | **PlayIntegrityFork** | v19 | PIF companion running; fingerprint set (below) |
+| g. Boot spoof | **VBMeta Disguiser** | v1.4.0 | verifiedbootstate=green, device_state=locked, vbmeta digest set `9f77ff2a…` |
+| h. Xposed | **Vector (LSPosed fork)** | v2.2 (3080) | `vectord` running, VectorZygiskBridge serving binder |
+| i. App hiding | **HMA-OSS** | oss-179 | `[✅ System service loaded]`, manager installed |
+| j. IsolPolicy | — | **SKIPPED** | No trustworthy source — only 0–2★ GitHub repos; not installing unvetted code |
+
+- **Zygisk choice:** this stack uses ReZygisk + Treat Wheel (per the guide) rather than NeoZygisk. Both are "only one Zygisk impl at a time"; ReZygisk took the `zygisksu` slot.
+- **Addon:** KOWX712's original v4.4 (the Enginex0 enhanced fork is blocked by KSU's own safety check). The Addon's "valid keybox" fetch was **not** used — it downloads from third-party keybox sites; the existing pool keybox was restored from backup instead.
+
+### Layer e — the Wallet fingerprint rule (PIF Action)
+The PIF Action (`autopif4.sh`) first picked **Pixel 11 (cubs, SDK 37)** because its `-m` flag force-matches the real device. Per the guide's Wallet fix (Pixel 9+ fingerprints break Wallet attestation), I added `skipmatchdevice` and re-ran until it produced a Pixel 8-or-lower profile: it went Pixel 9a → then **Pixel 7 (panther_beta CANARY ZP11.261016.008, SDK 33, patch 2026-11-05)**, which is what's now set. Action logs are clean.
+
+### Layer f — cache clear (per guide)
+`pm clear --cache-only` on `com.google.android.gms`, `com.google.android.apps.walletnfcrel`, `com.android.vending` (14M/14M/10M → ~0; **data untouched**), then force-stopped, then reboot.
+
+### TrickyStore daemon boot race (recurring, minor)
+On two of the boots in this phase, `TrickyStoreOSS` was not in `ps` right after boot. Its first keystore-binder registration is denied and `service.sh` exits without retrying (`Backdoor access denied for binder`, then on a manual start `Backdoor access granted` and it registers fine). Starting `service.sh` by hand fixed it each time, and it started on its own on later boots. It looks like a boot-time ordering race, not a config fault. If Basic ever drops right after a reboot, re-run `sh /data/adb/modules/tricky_store/service.sh` or reboot again.
+
+### Final stack verdict (cold, 18:11:36)
+Full stack up (ReZygisk, Treat Wheel, TrickyStore-OSS + Addon, PIF Pixel 7, VBMeta Disguiser, Vector, HMA-OSS, Encore — 9 modules). `gms.unstable` killed first; standard-API read from kblack's Json view. **`[MEETS_BASIC_INTEGRITY]`. Basic ✅ / Device ❌ / Strong ❌.** No 429. Same ceiling as every other stack: the keybox sets the Device limit.
+
+### HMA-OSS blacklist template + scope (applied to 87 apps)
+- **Template "ROOT-HIDE (pi3)":** blacklist of 17 packages — KSU-Next manager, KSU WebUI, Shizuku, Termux (+Hub), HMA manager, Swift Backup, Root Checker, and the detectors/checkers (byxiaorun, Duck Detector, SPIC, kblack, Nikolas, Native Check, App List Detector), plus F-Droid and APKMirror installer.
+- **Applied to 87 installed target apps** (all verified present): the 10 integrity/root checkers; 54 banking/finance/wallet/brokerage/crypto/benefits apps (Ally, Chase, Citi, Discover, BofA, Capital One, US Bank, Wells Fargo, Santander, Schwab, Fidelity, E*TRADE, Robinhood, Coinbase, Coinbase Wallet, Crypto.com, PayPal, Venmo, Zelle, Cash App, Google Wallet, Google Pay IN, Chime, Current, SoFi, Monarch, Mint, Rocket Money, Empower, Honeydue, Credit Karma, Experian, TransUnion, KeyBank, DCU, Jack Henry, FIS, SEI, Nationwide, Voya, ING, Netspend ×3, generic CC apps, Apex Card, MaxRewards, Aon, Alight, Benefitfocus, Lighthouse HSA); and 23 Microsoft/Intune/work/MFA apps (Company Portal, Authenticator, Outlook, Teams, Edge, OneDrive, Word/Excel/PowerPoint/OneNote, SharePoint, To Do, Stream, Link to Windows, Remote Desktop, Azure, Workday, ServiceNow, Jira, Slack, Duo Mobile, VIP Access, Google Admin).
+- Each scope entry applies the template + HMA's root/detector/xposed/sus presets + hides the installation source. After a reboot HMA loaded the scope and began filtering (`shouldFilterApplication` fired for Outlook and Authenticator).
+- **Root grant / umount:** no target app has root (`allow_su:false` for all), and every non-root app already gets module umount via the KSU-Next global default (`umount_modules:true`). Nothing per-app to set.
+- **MDM note (user acknowledged):** hiding root from Intune Company Portal makes this device appear compliant to the user's employer MDM. The user explicitly asked for this on their own device; recorded here per the standing instruction-source rule.
+
+### Duck Detector trace audit (18:08, Duck Detector itself in the hidden scope)
+Duck Detector was added to the HMA scope first, then its full scan was run so it sees what a hidden target app sees. Dashboard: **4 Danger, 4 Warning, 22 clear/info.** What still leaks:
+
+- **Mount (Danger):** "The Android 17 `zygote_next` native isolated-service path exposed root-managed mount records." — ReZygisk's isolated-service mounts are visible via the A17 zygote_next path. (NeoZygisk's `umount_modules` is on, but this native path is outside it.)
+- **SELinux (Danger):** "Enforcing, but controlled Netlink socket relabels recognized root-framework policy." Recognized contexts: `u:r:ksu:s0`, `u:object_r:ksu_file:s0`, `u:object_r:xposed_data/file`, `u:r:adbroot:s0`, `u:object_r:zygisk_file:s0`. A DirtySepolicy-style probe reported `shell -> su` transition allowed. **KSU-Next's own SELinux contexts are present in live policy** — unhideable without a SUSFS/sepolicy-scrubbing kernel.
+- **Zygisk (Danger):** "System ptrace evidence detected." ReZygisk injects via ptrace (zygisk-ptrace64), which is detectable. (A ptrace-free impl or SUSFS would be needed to hide it.)
+- **TEE (Danger):** attestation chain verifies to Google root, StrongBox chain verified, and **not in the revocation feed** (both main and StrongBox chains refreshed online — unrevoked). BUT: **`RKP map[3]=Xiaomi` vs `ro.product.manufacturer=OnePlus`: mismatched.** The pool keybox is a leaked **Xiaomi** RKP keybox on an OnePlus device — a provenance mismatch. Also "TEE Simulator generate-mode fingerprint: Review" (software-generated attestation). **This is the concrete, independent confirmation of why Device fails server-side:** the keybox provenance doesn't match the device, and the attestation is software-generated — exactly what Google denies for Device even when the chain isn't revoked.
+- **Warnings:** ADB Runtime "ADB enabled" (USB debugging is on for this work — turn it off for real use); Custom ROM "2 ROM signatures + 1 native symbol trace" (LineageOS is detectable); Dangerous Apps "platform behavior mismatch" (borderline, re-evaluated to clear on a later pass); Memory "reduced native coverage".
+- **Clear:** Bootloader "Locked and attested verified", Kernel Check, LSPosed (no Xposed runtime signal — Vector hides itself), Play Integrity Fix (no residue), Root Managers (no root manager apps — HMA hides them), Virtualization, SU ("No root indicators"), ART Runtime.
+
+**Audit takeaway:** app-list hiding (HMA) and module umount successfully hide the root *apps and managers* (Root Managers clear, SU clear, LSPosed clear), but **native kernel-level traces remain** — the ptrace injection, the KSU SELinux contexts, and the ReZygisk mount records. These need a SUSFS-patched kernel to hide, which is ruled out here. None of them stops **Basic** (which passes), but they would be visible to an app doing deep native root detection beyond Play Integrity.
+
+### PHASE 3 — bottom line
+Rebuilding from scratch with the ReZygisk/Treat-Wheel guide stack, latest versions, reproduces exactly the earlier result: **Basic ✅, Device ❌, Strong ❌.** Duck Detector independently pinpoints the Device blocker as the **Xiaomi-provenance pool keybox + software attestation**, not any module or fingerprint. The conclusion from the earlier attempts stands unchanged: **Device/Strong require a private, unrevoked keybox whose provenance Google still honours, which the user must source.** The keybox leaf still expires **2026-12-16** and TrickyStore-OSS does not auto-refresh it.
+
+**Device state left running (Basic ✅):** ReZygisk, Treat Wheel, TrickyStore-OSS + Addon, PIF (Pixel 7), VBMeta Disguiser, Vector, HMA-OSS (template applied to 87 apps), Encore. Backups in `/data/local/tmp/pi3-backup-20261214-174148/` and `/data/local/tmp/pi-attempt2-backup-20261214/`.
