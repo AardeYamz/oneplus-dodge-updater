@@ -679,3 +679,42 @@ Duck Detector was added to the HMA scope first, then its full scan was run so it
 Rebuilding from scratch with the ReZygisk/Treat-Wheel guide stack, latest versions, reproduces exactly the earlier result: **Basic ✅, Device ❌, Strong ❌.** Duck Detector independently pinpoints the Device blocker as the **Xiaomi-provenance pool keybox + software attestation**, not any module or fingerprint. The conclusion from the earlier attempts stands unchanged: **Device/Strong require a private, unrevoked keybox whose provenance Google still honours, which the user must source.** The keybox leaf still expires **2026-12-16** and TrickyStore-OSS does not auto-refresh it.
 
 **Device state left running (Basic ✅):** ReZygisk, Treat Wheel, TrickyStore-OSS + Addon, PIF (Pixel 7), VBMeta Disguiser, Vector, HMA-OSS (template applied to 87 apps), Encore. Backups in `/data/local/tmp/pi3-backup-20261214-174148/` and `/data/local/tmp/pi-attempt2-backup-20261214/`.
+
+---
+
+## UPDATE — 2026-12-14 ~18:00–18:50 — TrickyStore-autofetch trial (vetted, tested, REMOVED)
+
+Goal: try `R05P0/TrickyStore-autofetch` — a module that auto-fetches a non-revoked keybox (+ optional PIF fingerprint renewal) from public pools, revocation-aware against Google's CRL, with a WebUI. Vet first; install + test only if trustworthy.
+
+### Mid-session crash (NOT caused by this work)
+While reconnecting adb, the device **soft-rebooted on its own** (~18:19). Root cause from `/data/system/dropbox` watchdog reports: a **system_server watchdog** — a runaway **`tar` (pid 30294) pegged a CPU core at 99% in KERNEL mode** for the whole window, blocking `ActivityManagerService`'s monitor thread 15s→71s → forced soft reboot (bootreason=`reboot`, no kernel panic). That `tar` was **not** issued by this work (no module was installed at the time). A `tar` stuck at 99% *kernel* CPU is the signature of a filesystem walk livelocking on a module's **magic-mount namespace** (the HMA-OSS / ReZygisk root-hiding stack) — flagged as an existing-stack stability risk. Device recovered to a normal boot; post-reboot cold check = **Basic ✅** (LICENSED / PLAY_RECOGNIZED / MEETS_BASIC_INTEGRITY), daemon + ReZygisk all healthy.
+
+### Vet — PASSED
+- Pure, non-obfuscated shell (~4 scripts, no compiled binary — only PNG/SVG assets). **Writes only** to `/data/adb/tricky_store/keybox.xml`; never touches other modules' files.
+- Full repo + release-zip URL/exfil audit: the **only** network endpoints are Google's CRL (`android.googleapis.com/attestation/status`) and two **public** community keybox pools on `raw.githubusercontent.com` (`Yurii0307/yurikey`, `dare-devil-ex/keyboxxBot`), plus its own self-update URLs. No POST / `--data` / `eval` / pipe-to-sh / telemetry / author-owned data sink anywhere.
+- Release v1.4.1 zip sha256 `5c7046489fd40cca4b88bc465ccf589015226f3f6bfaaa3f830597258132d351` matches GitHub's digest exactly (47908 B); zip == audited repo. Apache-2.0, real multi-release history. Author obscure (6★, 1 follower) but code transparency offsets that.
+- It **coexists** with TrickyStore-OSS (it is a keybox manager, not an attestation provider) — the "one attestation provider" rule stays satisfied.
+
+### Key finding BEFORE testing: current pool keybox expires in 2 DAYS
+The active pool keybox leaf (`serial 90e5560dc356e8d28f3db490f1ae1f3a`, RKP chain Droid CA3→CA2→Key Attestation CA1) **expires 2026-12-16 06:14 UTC** — confirmed by parsing `keybox.xml`. After that the stack loses even Basic unless the keybox is replaced. **The user must source a fresh keybox before 2026-12-16.**
+
+### Test — autofetch's sources do NOT help (one actively regresses)
+Installed the module (sha256-verified on device), set `RENEW_PIF=0` to hold PIF constant and isolate the keybox as the only variable, and drove a one-shot fetch through the module's own vetted code:
+
+| Source | Serial | Revoked? | Leaf expiry | Cold verdict |
+|---|---|---|---|---|
+| **pool (current)** | `90e5560d…` | no | 2026-12-16 (**2d**) | **Basic ✅** / Device ❌ / Strong ❌ |
+| **yurikey** | `bb0d83fa…` | no | **EXPIRED −13d** | n/a — module correctly skips (expired) |
+| **ddex** (`t.me/lonemods`) | `790431c7…` | no | 2026-12-21 (6d) | **EMPTY — all `UNEVALUATED`, `deviceIntegrity:{}`, "0 Secure"** (loses even Basic) |
+
+- The ddex result was **reproduced twice** (fresh tokens 18:41, 18:44) — not a 429 transient.
+- **Control:** reverting to the pool keybox (same daemon-restart + DroidGuard-kill procedure) restored **LICENSED / PLAY_RECOGNIZED / MEETS_BASIC_INTEGRITY** (18:46) → proves the empty verdict is caused by the ddex keybox, not by any breakage.
+- Mechanism: the ddex RKP key makes TrickyStore produce an attestation Google's backend rejects so hard the whole token comes back unevaluated (worse than the pool key's graceful Basic fallback).
+
+### Disposition — module REMOVED
+With `AUTO_INSTALL=1`, once the pool keybox expires 2026-12-16 the module would auto-swap in the harmful ddex key (expired/revoked → "fetch replacement"), dropping the device to an empty verdict. Since it provides **zero** benefit here and poses a regression risk, the staged module was **uninstalled and both copies deleted** (`/data/adb/modules{,_update}/trickystore_autofetch`); its data dir and temp files cleaned. The module had **never activated** (installed post-boot; its boot service never ran), so removal is clean and no reboot was needed.
+
+### Bottom line
+TrickyStore-autofetch is **safe and works mechanically**, but its public sources can't beat this device's blocker: leaked RKP keyboxes are **server-side-rejected** for Device/Strong, and the only non-expired public key (ddex) is additionally so broken it drops the entire verdict. Conclusion from all prior attempts stands unchanged: **Device/Strong need a private, unrevoked keybox Google still honours, which the user must source — and urgently, before the pool keybox expires 2026-12-16.**
+
+**Device left in the known-good state:** original 9-module stack (TA_utl, encore, hma_oss_zygisk, playintegrityfix, rezygisk, treat_wheel, tricky_store, vbmeta_disguiser, zygisk_vector), **pool keybox restored** (600 perms), TrickyStore-OSS daemon running, **Basic ✅**. Keybox backup kept at `/data/local/tmp/tsa_backup/keybox.xml`.
