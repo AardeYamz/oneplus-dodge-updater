@@ -450,3 +450,18 @@ Unlocked the device and read kblack ("Play Integrity Check", `com.kblack.demo_pl
 1. **Trust the STANDARD-API checker (kblack), not SPIC's classic-API decode.** For a definitive read, use kblack's Device Integrity ROW (not the composite score).
 2. **Ground truth = the real target app.** Most banking/enterprise apps require **MEETS_DEVICE_INTEGRITY**, which is NOT passing. If the user's app only needs Basic, they are good now. If it needs Device, that needs genuine hardware attestation (a valid, unrevoked hardware keybox) — software TEESimulator won't satisfy it; see the STACK 2 / Device-Strong sections.
 3. No further module swapping or kernel work is warranted for Basic — it passes.
+
+### UPDATE 2026-12-14 ~13:10 — DEVICE Integrity diagnosis: local stack is correct; failure is SERVER-SIDE (shared-keybox soft-ban / software-TEE), needs a PRIVATE keybox
+User's target app needs MEETS_DEVICE_INTEGRITY (not just Basic). Diagnosed why Device fails under AlwaysStrong:
+- **Keybox is VALID and NOT revoked.** Full chain checked against Google's attestation CRL (https://android.googleapis.com/attestation/status, 1875 entries): leaf `90e5560d…` (O=TEE) ← `Droid CA3` ← `Droid CA2` ← `Key Attestation CA1` (Google root). None on the CRL; leaf notAfter Dec 16 2026 (not expired). ECDSA, 2 keys, fetched 11:57 today by `asfetch`.
+- **Local attestation stack is working:** `supervisor`, `TEESimulator`, `aswatcher`, `zygiskd64-tricky_store` all running; logcat shows `TEESimulator: assembled native cert result uid=… certs=5` (it IS generating attestation chains). `com.google.android.gms` IS in target.txt (608 apps). Security patch spoofed consistently system/vendor/boot = 2026-11-05. No attestation reject/error in logcat.
+- **Yet Device = NO (both SPIC and kblack).** Since everything local is correct and the keybox is unrevoked, the rejection is **SERVER-SIDE**: Google **soft-bans the shared `@keyboxstrong` pool keybox for Device Integrity** (heavily-reused leaked keyboxes are denied Device even without CRL revocation), and/or detects the software-TEE (TEESimulator) attestation as non-genuine hardware.
+
+**This is NOT a device-config fix.** Reliable MEETS_DEVICE_INTEGRITY on this unlocked-bootloader rooted phone requires a **PRIVATE, unrevoked keybox that Google still honors** — scarce, usually paid, and subject to ongoing revocation (cat-and-mouse). AlwaysStrong's free `asfetch` pool keybox gets Basic (DroidGuard/PIF) but not Device.
+
+**Options for the user (Device Integrity):**
+1. **Source a private keybox** (paid/private channels; ToS gray area — user's decision). Then: disable AlwaysStrong's auto-fetch so it doesn't overwrite it, drop the keybox at `/data/adb/tricky_store/keybox.xml`, keep the matching PIF fingerprint, re-check. May still be revoked later.
+2. **Retry periodically** — the pool rotates; a temporarily-honored keybox may yield Device for a while.
+3. **Accept Basic-only** — if the app hard-requires Device and no private keybox is available, it won't work reliably. Check whether the app accepts Device OR has a web/alternative path.
+
+Basic remains PASSING with the current setup; this section is only about the additional Device requirement.
