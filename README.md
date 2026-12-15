@@ -83,6 +83,8 @@ Shared workflows come from [infra-workflows](https://github.com/AardeYamz/infra-
 
 - [docs/update-flow.md](docs/update-flow.md): the update step by step, using the Toolbox, flashing by hand and known issues.
 - [docs/serving-on-the-web.md](docs/serving-on-the-web.md): what of the Toolbox could run in a browser, what cannot, and what a website would cost.
+- [docs/play-integrity-guide.md](docs/play-integrity-guide.md): the Play Integrity module stacks for KernelSU-Next, with a section on hiding root from Intune and Microsoft Authenticator.
+- [docs/play-integrity-troubleshooting-log.md](docs/play-integrity-troubleshooting-log.md): what was tried on this phone, every measured verdict, and what still fails.
 - Script parameters and behaviour: `Get-Help .\scripts\update-lineage.ps1 -Full` (same for `build-toolbox.ps1`).
 - [LineageOS dodge wiki](https://wiki.lineageos.org/devices/dodge/): [install](https://wiki.lineageos.org/devices/dodge/install/), [upgrade](https://wiki.lineageos.org/devices/dodge/upgrade/), [nightlies](https://download.lineageos.org/devices/dodge/builds).
 

@@ -4,20 +4,24 @@
 **ROM:** LineageOS, Android 17
 **Root:** KernelSU Next
 
-## Current Status (RESOLVED as of 2026-12-14 ~13:20)
+## Current Status — 2026-12-15
 
-> ⚠️ **Read the UPDATE sections at the BOTTOM of this doc (~13:00–13:20) for the full resolution.** Most "FAIL" readings earlier in this log were **SPIC false-negatives** (SPIC uses the deprecated classic Integrity API + was 429-throttled). Do NOT trust them.
+> ⚠️ **Read this log bottom-up.** The newest findings are at the bottom, and the sections that later turned out wrong are marked **SUPERSEDED** where they stand. The setup guide is [play-integrity-guide.md](play-integrity-guide.md). Most "FAIL" readings in the first half of this log were **SPIC false-negatives** (deprecated classic API + 429 throttling). Do NOT trust them.
+
+> ⚠️ **The keybox dies on 2026-12-16 06:14 UTC.** The active pool keybox (serial `90e5560dc356e8d28f3db490f1ae1f3a`) expires then. Re-checked on **2026-12-15**: `https://evoker.qzz.io/key` still serves that **same** key, still not on Google's CRL, and the leaf date has not moved. So **restoring AlwaysStrong does not renew it** — its hourly auto-fetch returns the same key. After 06:14 UTC on 16 Dec, expect `deviceIntegrity: {}` (Basic included) until a new `keybox.xml` is in place; TrickyStore-OSS reloads it live.
 
 - **MEETS_BASIC_INTEGRITY**: ✅ **PASS** — verified via **kblack "Play Integrity Check"** (`com.kblack.demo_play_integrity_api`, current STANDARD Integrity API) Device Integrity row, fresh check 13:02.
 - **MEETS_DEVICE_INTEGRITY**: FAIL — **server-side**. Keybox is valid + unrevoked (full chain checked vs Google CRL) and the local attestation stack works; Google **soft-bans the shared `@keyboxstrong` pool keybox** for Device. Fix = a **PRIVATE, unrevoked keybox**; module choice is irrelevant.
 - **MEETS_STRONG_INTEGRITY**: FAIL — same keybox-provenance reason (+ needs genuine hardware TEE).
-- **Active config**: **AlwaysStrong v1.0.5** (`id=tricky_store`; integrated TEESimulator-RS + PlayIntegrityFork + keybox/fingerprint auto-refresh). Fingerprint: Pixel 6a / bluejay / SDK 32 / patch 2026-11-05.
+- **Current config (2026-12-15):** ReZygisk + Treat Wheel + TrickyStore-OSS v3.1.0 (+ KOWX712 Addon v4.4) + PlayIntegrityFork (Pixel 7) + VBMeta Disguiser + Vector + HMA-OSS + Encore, with the pool keybox. An earlier state in this doc ran AlwaysStrong v1.0.5; both give Basic and nothing more.
 - **⚠️ How to measure:** use **kblack's Device Integrity ROW** (standard API), NOT SPIC (deprecated classic API → false negatives) and NOT kblack's composite "score" (App+Licensing pass regardless of root, so ~60 ≠ Basic).
 - **The old "regression 60→0" was a MISREAD:** the 60 is kblack's composite; Basic was passing on the standard API throughout. Root-hiding / SUSFS / kernel flash were **never needed for Basic** (su-visibility was a red herring).
 
 ---
 
-## SESSION HANDOFF — 2026-12-14 ~04:50 (read this first)
+## SESSION HANDOFF — 2026-12-14 ~04:50 (history)
+
+> **SUPERSEDED — read the bottom of this doc instead.** The 429-era readings and the "PIF DEX dead on A17" root cause below were replaced later the same day: Basic passes on the standard API (13:02), and SPIC was the false negative. The operational notes still hold: never `pm clear com.google.android.gms`, use `killpi.sh`.
 
 **Device build now:** OnePlus 13 CPH2655, Android **17 / API 37**, security patch **2026-12-01**, bootstate green, vbmeta locked. Build fingerprint (real): `OnePlus/CPH2653EEA/OP5D55L1:16/BP2A.250605.015/...`.
 
@@ -85,6 +89,9 @@ adb shell su -c "sh /data/adb/modules/playintegrityfix/killpi.sh"
 - **Recommended next: roll back to AlwaysStrong** (the only config empirically proven to get Basic on this device). It bundles TEESimulator-RS + a patched PIF as one integrated module, avoiding inter-module conflicts. Then give it a cooldown before judging. Device/Strong remains a separate, harder problem (needs a valid unrevoked keybox + reliable TEE sim).
 
 ### CORRECTION + ROOT CAUSE 2026-12-14 ~09:10 (Opus 5.5 review + SUSFS verification)
+
+> **SUPERSEDED for Basic.** The SUSFS facts hold, and they still explain what native root detectors see (Duck Detector audit below). The claim that Basic fails because root is visible does **not** hold: Basic passes with su visible (13:02, and Attempt 2 step 2).
+
 An Opus 5.5 subagent reviewed the above and caught that the analysis chased attestation/TEE/PIF while under-weighting **root visibility**. On-device checks then confirmed the real root cause.
 
 **Corrections to earlier blocks:**
@@ -104,6 +111,9 @@ An Opus 5.5 subagent reviewed the above and caught that the analysis chased atte
 **Caveat to verify:** was Basic passing with AlwaysStrong on THIS same non-SUSFS kernel? If yes, SUSFS absence isn't the whole story (could be a LineageOS kernel update that dropped SUSFS, or server-side tightening). Check kernel history.
 
 ### UPDATE 2026-12-14 ~09:35 — SUSFS loaded but STILL NO_INTEGRITY; two blockers identified
+
+> **SUPERSEDED.** "The guard LKM cannot register `sus_path`" still holds. "Two blockers, either of which forces NO_INTEGRITY" does not: the NO_INTEGRITY readings came from SPIC.
+
 Acted on the SUSFS finding + a second Opus 5.5 review (on-device). Results:
 - **Loaded the guard LKM:** `ksud susfs load --kmi android15-6.6` (auto-detect fails; only android15-6.6 guard LKM is bundled in ksud 3.4.2 — android16/17 assets missing). `ksud susfs autoload enable --kmi android15-6.6` set. After reboot: `ksud susfs support` = Supported, guard LKM auto-loads at post-fs-data.
 - **Guard LKM is genuinely functional** (not a no-op): dmesg shows `susfs_guard_lkm v2.3.0-gki` bootstrapping via kprobe, resolving kernel symbols at runtime (kallsyms), inserting live LSM hooks (inode_getattr/permission/unlink/rename/setattr/etc.). Runtime symbol resolution makes it **KMI-label-independent** — the android15-vs-android17 mismatch is cosmetic, NOT the problem.
@@ -138,6 +148,9 @@ Investigated flashing a full SUSFS kernel (Opus 5.5 subagent, on-device + repo d
 4. Kernel flash ONLY as last resort, and ONLY from a reputable dodge maintainer's SUSFS GKI build verified against this LineageOS build — never an improvised generic image.
 
 ### UPDATE 2026-12-14 ~09:50 — BOTH reversible tests done; diagnosis OVERTURNED
+
+> **PARTLY SUPERSEDED.** "PIF Build-spoof works, and root hiding is not the limit" still holds. "Basic fails because DroidGuard sees `/system/bin/su`" does not: see the `su_compat` note in the Attempt 2 keybox audit, and 13:02.
+
 Ran the two reversible tests. Result flips the earlier "PIF is the decisive blocker" assumption.
 
 **TEST 1 — PIF Build-spoof actually WORKS (was a stale-process artifact, NOT broken).**
@@ -160,6 +173,9 @@ Ran the two reversible tests. Result flips the earlier "PIF is the decisive bloc
 - First also worth checking: WHY does `/system/bin/su` exist at all (clean KSU-Next doesn't put su in /system/bin). If it's a removable mount/module artifact, unmounting/removing it (or KSU's "su in /system" setting) could hide it directly.
 
 ### UPDATE 2026-12-14 ~10:05 — Option B (DenyList umount) is a DEAD END; root signal is a kernel phantom
+
+> **PARTLY SUPERSEDED.** The phantom-node and mount-namespace findings hold. "The current modular stack cannot pass Basic on this kernel" does not: it passes, with the keybox (Attempt 2 step 2).
+
 Investigated before changing anything; B cannot work on this kernel:
 - **`/system/bin/su` is a KERNEL-SYNTHESIZED phantom node, not a file or mount.** `stat` reports size 7,059,584 but `cat`/`head` read **0 bytes** (unreadable); it is NOT in `/proc/mounts` or mountinfo. KSU-Next's kernel driver synthesizes it. A DenyList/umount removes module OVERLAY mounts — there is no mount here to remove, so umount cannot hide it.
 - **GMS already has `umount_modules: true`** — its KSU App Profile (`ksud profile get com.google.android.gms`) shows `non_root: { use_default: true, umount_modules: true }`. So "add GMS to the denylist/umount" is ALREADY the device's state. (NeoZygisk `denylist_enforce=2`.)
@@ -172,6 +188,9 @@ Investigated before changing anything; B cannot work on this kernel:
 - OPEN QUESTION for the handoff: how did AlwaysStrong pass Basic on this SAME kernel if the kernel-phantom `/system/bin/su` is unhideable without SUSFS? Either (a) AlwaysStrong's approach doesn't depend on hiding the su file node (achieves Basic another way), or (b) the su-node exposure / a KSU-Next behavior changed around the same time as the module swap, or (c) su-node visibility is NOT actually the DroidGuard signal and the real cause is elsewhere (unproven — a native detector like Momo/Securify would confirm). Verify empirically after the AlwaysStrong rollback: if it passes, su-visibility was a red herring or AlwaysStrong hides it; if it still fails, the kernel itself is the blocker.
 
 ### UPDATE 2026-12-14 ~10:05 — AlwaysStrong ROLLBACK DONE; STILL NO_INTEGRITY → cause is ENVIRONMENTAL (kernel/ROM/server), not the module
+
+> **SUPERSEDED.** The NO_INTEGRITY verdicts here were SPIC false negatives. AlwaysStrong passed Basic, and so did the modular stack. The "environmental cause" conclusion is wrong; see 13:02 and Attempt 2.
+
 Installed AlwaysStrong v1.0.5 (`id=tricky_store`, authors Evokerr/JingMatrix/Enginex0/osm0sis/KOWX712 — integrated TEESimulator-RS + PlayIntegrityFork). Its customize.sh auto-removed 3 conflicts (KOWX712 playintegrityfix, TEESimulator-RS, specter). Rebooted → AlwaysStrong active, aswatcher daemon running. Ran `action.sh`: keybox OK, fetched fresh fingerprint **Google Pixel 6a / bluejay** (patch 2026-11-05), `pif_native_fetch: installed STRONG Pixel 6 fingerprint (fork) google/bluejay_beta/...`. Killed gms.unstable for a fresh fork, fired SPIC → **STILL NO_INTEGRITY** (device verdict empty, accounts healthy, no BAD_AUTHENTICATION).
 
 **DECISIVE CONCLUSION — it is NOT the module.** Four distinct stacks (osm0sis PIF v19, KOWX712 inject, TEESimulator-RS, and the proven AlwaysStrong) ALL yield identical NO_INTEGRITY. The invariant is the DEVICE/KERNEL/ENVIRONMENT.
@@ -189,6 +208,8 @@ Installed AlwaysStrong v1.0.5 (`id=tricky_store`, authors Evokerr/JingMatrix/Eng
 4. Compare against the last build where integrity worked (if the user recalls which nightly): the repo keeps prior `artifacts/builds/`; diffing kernel/SELinux between that and 20261208 could pinpoint a local regression. Rolling the kernel back is brick-risk (same ruling).
 
 ## Installed Modules
+
+> **State as of ~09:00 on 14 Dec, not current.** The live stack is in the Current Status block and at the end of this doc.
 
 | Module | Version | Status |
 |--------|---------|--------|
@@ -216,6 +237,8 @@ Installed AlwaysStrong v1.0.5 (`id=tricky_store`, authors Evokerr/JingMatrix/Eng
 - **TrickyStore TEE status**: `teeBroken=true` — hardware TEE inaccessible, falls back to software attestation
 
 ## Diagnostic Findings
+
+> **State as of ~09:00 on 14 Dec, not current.** Some findings below were later explained: `/system/bin/su` comes from KSU-Next `su_compat` and is visible only to root-granted uids, and `teeBroken` is likely the ID-attestation mismatch (CPH2653 vs CPH2655).
 
 ### What's working
 - NeoZygisk: running, DenyList active, loading 2 modules into processes
@@ -301,6 +324,8 @@ Installed AlwaysStrong v1.0.5 (`id=tricky_store`, authors Evokerr/JingMatrix/Eng
 
 ### Phase 3: Systematic troubleshooting (all failed — score stayed 0)
 
+> **SUPERSEDED readings.** Every "score 0" here came from SPIC (classic API) or the kblack composite, not from a standard-API verdict. Do not read them as Basic failing.
+
 #### 11. Cleared GMS cache + DroidGuard cache + killpi.sh
 - `pm clear com.google.android.gms`
 - `rm -rf /data/data/com.google.android.gms/app_dg_cache/`
@@ -351,6 +376,8 @@ Installed AlwaysStrong v1.0.5 (`id=tricky_store`, authors Evokerr/JingMatrix/Eng
 
 ## Root Cause Analysis (from Opus 5.5 subagent analysis)
 
+> **SUPERSEDED in full — history only.** PIF DEX, the TEE and the keybox format are not what blocked Basic. The measured causes are the keybox (Basic) and the keybox provenance (Device); see 13:02, 13:10 and Attempt 2.
+
 ### Primary cause: PIF v19 DEX injection broken on Android 17
 - PIF's Native side loads fine (property hooks work)
 - PIF's Java/DEX side NEVER injects into GMS process
@@ -377,6 +404,8 @@ Installed AlwaysStrong v1.0.5 (`id=tricky_store`, authors Evokerr/JingMatrix/Eng
 
 ## Options for Next Steps
 
+> **SUPERSEDED.** Paths A and C were tried, and the "score 60 proven" claim was a misread. The only remaining lever for Device is a keybox Google honours; see the bottom of this doc.
+
 ### Path A: Fix current stack (smallest change)
 - [ ] Re-enable PIF v19
 - [ ] Sync PIF's `custom.pif.prop` to match TrickyStore's `pif.prop` (Pixel 6a bluejay, SDK 32)
@@ -402,6 +431,8 @@ Installed AlwaysStrong v1.0.5 (`id=tricky_store`, authors Evokerr/JingMatrix/Eng
 - Consider IsolPolicy module for isolated process SELinux contexts on Android 17
 
 ## UPDATE 2026-12-14 ~12:55 — The "score 60" is a COMPOSITE, not MEETS_BASIC_INTEGRITY (kblack checker analysis)
+
+> **SUPERSEDED by the 13:02 section below.** The Device Integrity row does list MEETS_BASIC_INTEGRITY; the composite score was never the issue.
 
 A second checker reporting ~60 while SPIC shows NO_INTEGRITY was investigated empirically (device on AlwaysStrong v1.0.5). **Finding: the "60" is a composite "Secure" score, and does NOT by itself mean Basic is passing.** All evidence below is request-free (no fresh integrity check fired; device auto-locked mid-analysis).
 
@@ -583,7 +614,7 @@ Disabled (not removed) `zygisksu`, `tricky_store` (AlwaysStrong), `hma_oss_zygis
 
 1. **The keybox is the only variable that changed any verdict.** Pool keybox: Basic. Malformed keybox: nothing. No keybox stack: nothing. NeoZygisk, PIF (with a fresh Pixel canary fingerprint), HMA-OSS, VBMeta Disguiser and Vector each made **no difference** to any level. Root hiding is not what limits this device.
 2. **Device and Strong are blocked by the keybox's standing with Google.** The pool keybox is unrevoked on the public CRL, but Google evidently doesn't trust it for Device; it is a shared, leaked RKP chain. This matches the 13:10 diagnosis. No module combination gets past it. **Getting above Basic needs a keybox Google currently honours for Device (private or freshly leaked).** That keybox has to be sourced by the user. We do not download keyboxes from untrusted sites on their behalf.
-3. **Time-critical:** the pool keybox's leaf cert **expires 2026-12-16** (2 days). TrickyStore-OSS does **not** auto-refresh keyboxes; AlwaysStrong did, hourly from its pool. Once the leaf expires, Basic will most likely drop to nothing, like step 5a. Either restore AlwaysStrong (backup tgz, commands at the top of this attempt) to get auto-refresh back, or put a new keybox in `/data/adb/tricky_store/keybox.xml` before 16 Dec. TrickyStore-OSS reloads the file live.
+3. **Time-critical:** the pool keybox's leaf cert **expires 2026-12-16 06:14 UTC**. TrickyStore-OSS does **not** auto-refresh keyboxes. **Correction (2026-12-15):** restoring AlwaysStrong does not help either — `https://evoker.qzz.io/key` still returns this same key, so its hourly auto-fetch cannot renew an expiring leaf. Once the leaf expires, Basic will most likely drop to nothing, like step 5a. The only fix is a new keybox in `/data/adb/tricky_store/keybox.xml` before 16 Dec; TrickyStore-OSS reloads the file live.
 4. Side findings: (a) on stock IDs, the real KeyMint refuses Finsky's ID attestation because LineageOS reports CPH2653 and the handset is a CPH2655. That likely explains `teeBroken`. (b) `/system/bin/su` comes from KSU-Next `su_compat` and is visible only to root-granted uids. (c) `autopif4.sh` rewrites TrickyStore's `security_patch.txt` (`system=202611`).
 
 **State left on the device (13:56):** NeoZygisk v2.4, TrickyStore-OSS v3.1.0 (pool keybox, target.txt unchanged), PlayIntegrityFork v19 (Pixel 7 Pro canary fingerprint), HMA-OSS oss-179 and Encore are enabled. VBMeta Disguiser and Vector are **disabled**. `vd_bl_props_reset.sh` is still in the backup dir, not in `service.d`. AlwaysStrong was replaced but can be restored from `/data/local/tmp/pi-attempt2-backup-20261214/`. The verdict in this state is **Basic ✅**, the same as before the attempt.
@@ -696,6 +727,9 @@ While reconnecting adb, the device **soft-rebooted on its own** (~18:19). Root c
 - It **coexists** with TrickyStore-OSS (it is a keybox manager, not an attestation provider) — the "one attestation provider" rule stays satisfied.
 
 ### Key finding BEFORE testing: current pool keybox expires in 2 DAYS
+
+> **Confirmed 2026-12-15:** the pool still serves this same key (serial `90e5560d…`), unrevoked, with the same 2026-12-16 06:14 UTC leaf. AlwaysStrong's auto-fetch therefore cannot renew it.
+
 The active pool keybox leaf (`serial 90e5560dc356e8d28f3db490f1ae1f3a`, RKP chain Droid CA3→CA2→Key Attestation CA1) **expires 2026-12-16 06:14 UTC** — confirmed by parsing `keybox.xml`. After that the stack loses even Basic unless the keybox is replaced. **The user must source a fresh keybox before 2026-12-16.**
 
 ### Test — autofetch's sources do NOT help (one actively regresses)
