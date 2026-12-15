@@ -785,3 +785,18 @@ Same four **Danger** cards as the Dec 14 audit, nothing new and nothing cleared:
 | Old pool key | 64 | Xiaomi | NOT_APPROVED | n/a | n/a |
 
 So T.A.K.R. 65 or 66 would clear Duck Detector's manufacturer mismatch; 67 (left active) cannot. Key `8 = orange` means every one of these was provisioned on an unlocked-bootloader device, which is visible to anyone who parses the chain. None of this changed the Play Integrity verdict: all three gave Basic only.
+
+### 2026-12-15 23:17 UTC: switched to T.A.K.R. 65 (OnePlus key), Duck Detector again
+
+Swapped the active keybox to **T.A.K.R. 65** (sha256 `1c716e82…`, matches the download; TrickyStore restarted). 65 was chosen over 66 because 66's provisioning info says device class TABLET.
+
+**Duck Detector** (fresh keys for uid 10170 at 18:17 local; scan 18:17:49, 36 s): 4 Danger, 4 Warning, 22 Ready.
+
+- **TEE:** the `RKP map[3]=Xiaomi` mismatch is **gone**. TEE is still Danger, now for a different reason: "StrongBox attestation chain had no intermediate certificate subject containing StrongBox". TrickyStore answers StrongBox key requests with the same TEE keybox (leaf subject `O=TEE`), so a StrongBox chain looks wrong. Fixing it would need a StrongBox keybox, which the public pools do not offer.
+- **Mount:** now 2 critical mount signals (was 1): the Android 17 `zygote_next` isolated-service path exposed root-managed mount records.
+- **SELinux** and **Zygisk:** unchanged.
+- Warnings: ADB enabled, Custom ROM (2 ROM signatures + 1 native symbol trace), Dangerous Apps (platform behaviour mismatch), System Properties (1 signal).
+
+**Play Integrity** (kblack, 23:19 UTC, timestamp 1797376729418): `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED. Unchanged.
+
+**Left running:** **T.A.K.R. 65**, leaf expires **2026-12-24 22:56 UTC**. T.A.K.R. 67 is still at `/data/local/tmp/kb_takr67.xml` for a quick swap back.
