@@ -763,3 +763,16 @@ No 429. **Basic ✅ / Device ❌ / Strong ❌ on all three.** These keys keep Ba
 **Left running:** **T.A.K.R. 67** (sha256 `6c70cec8…`, expires 2026-12-27 06:38 UTC). The old pool key is saved at `/data/local/tmp/pi4-backup-20261215/keybox.pool.xml`; 65 and 66 stay at `/data/local/tmp/kb_takr65.xml` / `kb_takr66.xml`. **Next expiry: 2026-12-27** — swap in a newer entry before then.
 
 **Still staged (applies on next reboot):** TEESimulator-RS v6.0.1-282 (replaces TrickyStore-OSS in the `tricky_store` slot) and KOWX712 PIF [INJECT] v4.9 (replaces osm0sis PIF), from the Specter-stack retest. Specter v2.0.0 itself was **not** installed: KSU's security rule needs a physical volume-down press. The pre-swap module dirs are backed up in `/data/local/tmp/pi4-backup-20261215/`.
+
+### 2026-12-15 22:49 UTC: Duck Detector with T.A.K.R. 67
+
+Fresh scan (app force-stopped first). TrickyStore minted new keys for Duck Detector (uid 10170) at 17:49 local under the T.A.K.R. 67 keybox (sha256 `6c70cec8…` confirmed), so the TEE result reflects the new key.
+
+Same four **Danger** cards as the Dec 14 audit, nothing new and nothing cleared:
+
+- **Mount:** 1 critical mount signal.
+- **SELinux:** enforcing, but Netlink socket relabels recognize root policy (`ksu`, `ksu_file`, `xposed_data`, `adbroot`, `xposed_file`, `zygisk_file`); a DirtySepolicy-style query allows shell → su.
+- **TEE:** "Attestation aligned; local probes need review". **RKP map[3]=Xiaomi** vs OnePlus (`MANUFACTURER_FOR_ATTESTATION` and `ro.product.manufacturer`), unchanged from the pool key. The new keybox did not fix the manufacturer mismatch, so T.A.K.R. 67 is also a non-OnePlus key.
+- **Zygisk:** system ptrace evidence detected.
+
+Takeaway: switching keyboxes changes nothing a local detector sees. The Xiaomi mismatch only goes away with a OnePlus-origin keybox, which none of the public pools offer.
