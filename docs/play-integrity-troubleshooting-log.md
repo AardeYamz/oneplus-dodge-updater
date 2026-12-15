@@ -772,7 +772,7 @@ Same four **Danger** cards as the Dec 14 audit, nothing new and nothing cleared:
 
 - **Mount:** 1 critical mount signal.
 - **SELinux:** enforcing, but Netlink socket relabels recognize root policy (`ksu`, `ksu_file`, `xposed_data`, `adbroot`, `xposed_file`, `zygisk_file`); a DirtySepolicy-style query allows shell → su.
-- **TEE:** "Attestation aligned; local probes need review". **RKP map[3]=Xiaomi** vs OnePlus (`MANUFACTURER_FOR_ATTESTATION` and `ro.product.manufacturer`), unchanged from the pool key. The new keybox did not fix the manufacturer mismatch, so T.A.K.R. 67 is also a non-OnePlus key.
+- **TEE:** "Attestation aligned; local probes need review". **RKP map[3]=Xiaomi** vs OnePlus (`MANUFACTURER_FOR_ATTESTATION` and `ro.product.manufacturer`), unchanged from the pool key. The new keybox did not fix the manufacturer mismatch, which suggests T.A.K.R. 67 is also a non-OnePlus (likely Xiaomi) key; the certificates themselves do not name the maker.
 - **Zygisk:** system ptrace evidence detected.
 
 Takeaway: switching keyboxes changes nothing a local detector sees. The Xiaomi mismatch only goes away with a OnePlus-origin keybox, which none of the public pools offer.
