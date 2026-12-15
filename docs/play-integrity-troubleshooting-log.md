@@ -718,3 +718,15 @@ With `AUTO_INSTALL=1`, once the pool keybox expires 2026-12-16 the module would 
 TrickyStore-autofetch is **safe and works mechanically**, but its public sources can't beat this device's blocker: leaked RKP keyboxes are **server-side-rejected** for Device/Strong, and the only non-expired public key (ddex) is additionally so broken it drops the entire verdict. Conclusion from all prior attempts stands unchanged: **Device/Strong need a private, unrevoked keybox Google still honours, which the user must source — and urgently, before the pool keybox expires 2026-12-16.**
 
 **Device left in the known-good state:** original 9-module stack (TA_utl, encore, hma_oss_zygisk, playintegrityfix, rezygisk, treat_wheel, tricky_store, vbmeta_disguiser, zygisk_vector), **pool keybox restored** (600 perms), TrickyStore-OSS daemon running, **Basic ✅**. Keybox backup kept at `/data/local/tmp/tsa_backup/keybox.xml`.
+
+---
+
+## UPDATE — 2026-12-15 16:25 EST — Cold retest (one check, after ~22h uptime)
+
+**State:** unchanged known-good 9-module stack (TA_utl, encore, hma_oss_zygisk, playintegrityfix, rezygisk, treat_wheel, tricky_store, vbmeta_disguiser, zygisk_vector), none disabled; TrickyStoreOSS daemon up; pool keybox (`90e5560d…`) still active. Device up 21h58m since the 18:19 soft reboot.
+
+**Procedure:** `killdg.sh` (kill `gms.unstable`, force-stop kblack + Play Store), then **one** kblack Check, verdict read from the `{}` Json view. Logcat: TrickyStoreOSS served the cached `integrity.api.key.alias` key, Finsky generated the attestation record, **no 429 / IntegrityException**.
+
+**Verdict:** `requestDetails.timestampMillis = 1797369922062` (= 2026-12-15 21:25:22 UTC, fresh). `deviceRecognitionVerdict: [MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED. **Basic ✅ / Device ❌ / Strong ❌**, same as every prior standard-API read. Screenshot: `/data/local/tmp/pi2/p5_retest-json.png`.
+
+**Takeaway:** the 429 caveat in PR #205 does not change the conclusion: a cold, unthrottled read matches. Basic is stable across ~22h of uptime. **Still outstanding:** the pool keybox leaf expires **2026-12-16 06:14 UTC**; expect Basic to be at risk after that unless a fresh private keybox is installed.
