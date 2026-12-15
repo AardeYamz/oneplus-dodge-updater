@@ -111,11 +111,13 @@ adb reboot
 
 ### Step 7: Verify
 
-Open SPIC on the device and run the check. Expected results:
+Open a standard-API checker (kblack "Play Integrity Check") and run the check. Read the **Device Integrity row**, or its `{}` Json view (`deviceRecognitionVerdict` plus a fresh `timestampMillis`). Expected results:
 
 - **MEETS_BASIC_INTEGRITY**: PASS
-- **MEETS_DEVICE_INTEGRITY**: FAIL (expected on unlocked bootloader)
+- **MEETS_DEVICE_INTEGRITY**: FAIL (expected: the shared pool keybox is not honoured for Device)
 - **MEETS_STRONG_INTEGRITY**: FAIL (expected)
+
+SPIC can show `NO_INTEGRITY` here. That is its classic-API false negative, not the device.
 
 Check module logs:
 
