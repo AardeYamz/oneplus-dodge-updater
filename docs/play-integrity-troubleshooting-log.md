@@ -800,3 +800,20 @@ Swapped the active keybox to **T.A.K.R. 65** (sha256 `1c716e82…`, matches the 
 **Play Integrity** (kblack, 23:19 UTC, timestamp 1797376729418): `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED. Unchanged.
 
 **Left running:** **T.A.K.R. 65**, leaf expires **2026-12-24 22:56 UTC**. T.A.K.R. 67 is still at `/data/local/tmp/kb_takr67.xml` for a quick swap back.
+
+### 2026-12-15 23:30 UTC: triage of the remaining Duck Detector findings (TAKR 65 state)
+
+Full report exported (`duck_detector_report_CPH2655_20261215_232327.txt`): 4 Danger, 4 Warning, 22 Ready. None is a safe quick fix — each needs a structural change. Environment facts that decide this: **the kernel has no susfs** (`ksu_susfs` absent, not in `/proc/version`; KernelSU-Next 3.4.2 / ksud uapi 5), and **TrickyStore runs `teeBroken=true`** (software keybox for every attestation, StrongBox included).
+
+**Danger (all structural):**
+- **Mount** — one real signal: Vector (`zygisk_vector`, JingMatrix Xposed framework) binds its own `dex2oat64` over `/apex/com.android.art/bin/dex2oat64` to inject hooks. The bind is `shared:43` in init's namespace, so its `root=/adb/modules/zygisk_vector/bin/dex2oat64` token shows even in the Android 17 zygote_next isolated view. Clearing it means removing Vector's dex2oat hook (loses Xposed) or hiding the mount with susfs (not in this kernel). KSU "umount modules" won't hide a global apex bind.
+- **SELinux** — the app reads KSU/Zygisk/Xposed contexts (`u:r:ksu:s0`, `ksu_file`, `xposed_data`, `adbroot`, `zygisk_file`) from live policy. These are compiled into the KernelSU kernel's sepolicy; only a different kernel removes them.
+- **TEE** — "StrongBox chain had no intermediate subject containing StrongBox". TrickyStore forges StrongBox from the TEE keybox (`O=TEE` leaf). Needs a StrongBox keybox, which the public pools don't carry.
+- **Zygisk** — system ptrace evidence; inherent to the ReZygisk/Vector ptrace injection method.
+
+**Warning:**
+- **ADB Runtime** and **System Properties** are both caused by the active USB-debugging connection (`init.svc.adbd running`, JDWP socket, `persist.sys.usb.config=adb` vs expected `mtp`). They clear when the phone is unplugged with USB debugging off — cannot be cleared while driving the phone over adb.
+- **Custom ROM** — reads world-readable LineageOS files (`/system/framework/org.lineageos.*`, `/product/overlay/*lineage_dodge*rro*`, `/system/addon.d`, sepolicy `.cil`) and 15 Lineage binder services. Files need susfs path-hiding; binder services can't be hidden at all.
+- **Dangerous Apps** — `getpriority` UID-visibility gap (13 UIDs with no visible package): the detectable side effect of HMA-OSS hiding apps. The hiding itself leaves the trace.
+
+**Bottom line:** the only lever that clears multiple findings (Mount + Custom ROM path hiding) is flashing a **susfs-patched KernelSU-Next kernel**; SELinux needs that kernel's policy too. TEE needs a StrongBox keybox. None affects the Play Integrity verdict, which is Basic regardless.
