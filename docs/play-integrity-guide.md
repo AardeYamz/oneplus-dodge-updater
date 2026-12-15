@@ -12,7 +12,7 @@ Passes MEETS_BASIC_INTEGRITY. Reliable until the keybox expires (see the warning
 
 > **Measure with the standard API.** Read the Device Integrity row of a standard-API checker (kblack "Play Integrity Check", `{}` Json view). Do not judge the device with SPIC: it uses the deprecated classic API and gave false negatives here.
 
-> ⚠️ **A keybox expires.** Check the leaf date of `keybox.xml` before you rely on it. The pool keybox used here expires **2026-12-16 06:14 UTC**, and AlwaysStrong's auto-fetch (`https://evoker.qzz.io/key`) still returned that same key on 2026-12-15. Restoring AlwaysStrong does **not** renew it. After the leaf date the device drops to `deviceIntegrity: {}`, Basic included.
+> ⚠️ **A keybox expires.** Check the leaf date of `keybox.xml` before you rely on it. The pool keybox used here expires **2026-12-16 06:14 UTC**, and AlwaysStrong's auto-fetch (`https://evoker.qzz.io/key`) still returned that same key on 2026-12-15. Restoring AlwaysStrong does **not** renew it. After the leaf date the device drops to `deviceIntegrity: {}`, Basic included. See [the log](play-integrity-troubleshooting-log.md) for the current candidates (T.A.K.R. entries 66 and 65) and the install steps.
 
 ### Prerequisites — Download These Files
 
