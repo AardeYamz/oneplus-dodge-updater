@@ -730,3 +730,36 @@ TrickyStore-autofetch is **safe and works mechanically**, but its public sources
 **Verdict:** `requestDetails.timestampMillis = 1797369922062` (= 2026-12-15 21:25:22 UTC, fresh). `deviceRecognitionVerdict: [MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED. **Basic ✅ / Device ❌ / Strong ❌**, same as every prior standard-API read. Screenshot: `/data/local/tmp/pi2/p5_retest-json.png`.
 
 **Takeaway:** the 429 caveat in PR #205 does not change the conclusion: a cold, unthrottled read matches. Basic is stable across ~22h of uptime. **Still outstanding:** the pool keybox leaf expires **2026-12-16 06:14 UTC**; expect Basic to be at risk after that unless a fresh private keybox is installed.
+
+---
+
+## UPDATE — 2026-12-15 16:30–16:37 EST — Keybox swap: T.A.K.R. 65 / 66 / 67 (replaces the expiring pool key)
+
+**Why:** the pool keybox (`90e5560d…`, the same key as T.A.K.R. 57) expires **2026-12-16 06:14 UTC**. The user downloaded three newer T.A.K.R. entries from `keybox.kowx712.cc` (the download needs a captcha, so the user fetched them by hand).
+
+**Checked on the PC first** (openssl + Google's live CRL at `android.googleapis.com/attestation/status`, 1,325 entries):
+
+| Entry | Leaf serial | Leaf expires (UTC) | Chain | On CRL | Private key ↔ leaf |
+|---|---|---|---|---|---|
+| T.A.K.R. 65 | `9b7c9a4fee3498ea378e191481d13ba0` | 2026-12-24 22:56 | 4 certs, each verifies, root = Key Attestation CA1 | clean (all 4) | match |
+| T.A.K.R. 66 | `ea0a689e1367a23ff52e382c4950352d` | 2026-12-26 08:19 | same | clean | match |
+| T.A.K.R. 67 | `4773c678fec6dbd1c1adf0daf5498190` | 2026-12-27 06:38 | same | clean | match |
+
+The certificates do not carry the RKP manufacturer (only the site's metadata does), so OnePlus vs Xiaomi provenance could not be checked locally.
+
+**Procedure (no reboot, current 9-module stack):** `/data/local/tmp/kbswap.sh <file>` copies the keybox in (root:root 600), kills and restarts `TrickyStoreOSS` via `service.sh` (log: `Successfully updated 1 keyboxes`), then `killdg.sh`. One kblack check per key, read from the Json view. The check script aborts if kblack is not in front (the first attempt ran while Spotify was foreground and was discarded).
+
+**Proof each test used the new key:** after each swap TrickyStore logged `Generating EC keypair` for Play Store's `integrity.api.key.alias`, and the persisted key file `/data/adb/tricky_store/keys/10143/*.bin` contained the new leaf serial (and not the old one).
+
+| Key | Time (UTC) | Verdict |
+|---|---|---|
+| T.A.K.R. 65 | 21:33:35 | `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED |
+| T.A.K.R. 67 | 21:34:37 | `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED |
+| T.A.K.R. 66 | 21:35:20 | `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED |
+| T.A.K.R. 67 (final) | 21:36:20 | `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED |
+
+No 429. **Basic ✅ / Device ❌ / Strong ❌ on all three.** These keys keep Basic alive past tonight's expiry, but none gets Device: shared-pool keys are still refused server-side, whatever their provenance.
+
+**Left running:** **T.A.K.R. 67** (sha256 `6c70cec8…`, expires 2026-12-27 06:38 UTC). The old pool key is saved at `/data/local/tmp/pi4-backup-20261215/keybox.pool.xml`; 65 and 66 stay at `/data/local/tmp/kb_takr65.xml` / `kb_takr66.xml`. **Next expiry: 2026-12-27** — swap in a newer entry before then.
+
+**Still staged (applies on next reboot):** TEESimulator-RS v6.0.1-282 (replaces TrickyStore-OSS in the `tricky_store` slot) and KOWX712 PIF [INJECT] v4.9 (replaces osm0sis PIF), from the Specter-stack retest. Specter v2.0.0 itself was **not** installed: KSU's security rule needs a physical volume-down press. The pre-swap module dirs are backed up in `/data/local/tmp/pi4-backup-20261215/`.
