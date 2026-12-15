@@ -228,8 +228,8 @@ reboot
 
 ```bash
 adb push keybox.xml /sdcard/
-adb shell su -c "cp /sdcard/keybox.xml /data/adb/trickystore/keybox.xml"
-adb shell su -c "echo 'com.google.android.gms' >> /data/adb/trickystore/target.txt"
+adb shell su -c "cp /sdcard/keybox.xml /data/adb/tricky_store/keybox.xml"
+adb shell su -c "echo 'com.google.android.gms' >> /data/adb/tricky_store/target.txt"
 ```
 
 Or use the TrickyStore Addon WebUI (from KSU Next manager) to import a keybox and configure the target list.
@@ -374,7 +374,7 @@ HMA-OSS requires Vector (LSPosed fork) to be installed. After installing both:
 Add Microsoft apps with `!` suffix for leaf certificate hack mode:
 
 ```bash
-adb shell su -c "cat >> /data/adb/trickystore/target.txt << 'EOF'
+adb shell su -c "cat >> /data/adb/tricky_store/target.txt << 'EOF'
 com.microsoft.windowsintune.companyportal!
 com.azure.authenticator!
 com.microsoft.teams!
