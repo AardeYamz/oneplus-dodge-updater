@@ -772,7 +772,16 @@ Same four **Danger** cards as the Dec 14 audit, nothing new and nothing cleared:
 
 - **Mount:** 1 critical mount signal.
 - **SELinux:** enforcing, but Netlink socket relabels recognize root policy (`ksu`, `ksu_file`, `xposed_data`, `adbroot`, `xposed_file`, `zygisk_file`); a DirtySepolicy-style query allows shell → su.
-- **TEE:** "Attestation aligned; local probes need review". **RKP map[3]=Xiaomi** vs OnePlus (`MANUFACTURER_FOR_ATTESTATION` and `ro.product.manufacturer`), unchanged from the pool key. The new keybox did not fix the manufacturer mismatch, which suggests T.A.K.R. 67 is also a non-OnePlus (likely Xiaomi) key; the certificates themselves do not name the maker.
+- **TEE:** "Attestation aligned; local probes need review". **RKP map[3]=Xiaomi** vs OnePlus (`MANUFACTURER_FOR_ATTESTATION` and `ro.product.manufacturer`), unchanged from the pool key. The new keybox did not fix the manufacturer mismatch, because T.A.K.R. 67 itself is a Xiaomi key (see below).
 - **Zygisk:** system ptrace evidence detected.
 
-Takeaway: switching keyboxes changes nothing a local detector sees. The Xiaomi mismatch only goes away with a OnePlus-origin keybox, which none of the public pools offer.
+**Where `RKP map[3]` comes from.** It is the keybox, not the phone. Every RKP-provisioned keybox leaf carries a Google *provisioning info* extension (OID `1.3.6.1.4.1.11129.2.1.30`), a CBOR map; key `3` is the manufacturer of the device the key was pulled from. TrickyStore uses the keybox leaf as the intermediate under each key it mints, so Duck Detector reads that map and compares it with `ro.product.manufacturer`. The earlier `openssl -ext` check missed it because openssl does not know the OID. Decoded:
+
+| Keybox | 1 (certs issued) | 3 (manufacturer) | 5 (approval) | 7 (patch) | 8 (boot state) |
+|---|---|---|---|---|---|
+| T.A.K.R. 65 | 64 | **OnePlus** | NOT_APPROVED | 2026-11-01 | orange |
+| T.A.K.R. 66 | 1 | **OnePlus** | APPROVED, class TABLET | 2025-09-01 | orange |
+| T.A.K.R. 67 | 64 | Xiaomi | NOT_APPROVED | 2026-05-01 | orange |
+| Old pool key | 64 | Xiaomi | NOT_APPROVED | n/a | n/a |
+
+So T.A.K.R. 65 or 66 would clear Duck Detector's manufacturer mismatch; 67 (left active) cannot. Key `8 = orange` means every one of these was provisioned on an unlocked-bootloader device, which is visible to anyone who parses the chain. None of this changed the Play Integrity verdict: all three gave Basic only.
