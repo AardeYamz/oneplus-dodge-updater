@@ -817,3 +817,15 @@ Full report exported (`duck_detector_report_CPH2655_20261215_232327.txt`): 4 Dan
 - **Dangerous Apps** — `getpriority` UID-visibility gap (13 UIDs with no visible package): the detectable side effect of HMA-OSS hiding apps. The hiding itself leaves the trace.
 
 **Bottom line:** the only lever that clears multiple findings (Mount + Custom ROM path hiding) is flashing a **susfs-patched KernelSU-Next kernel**; SELinux needs that kernel's policy too. TEE needs a StrongBox keybox. None affects the Play Integrity verdict, which is Basic regardless.
+
+### 2026-12-15 23:45 UTC: found a matching susfs kernel for dodge
+
+The local `kernelsu_next_patched_*.img` does **not** give susfs — it is a KernelSU-Next **LKM patch of init_boot** (ships `kernelsu.ko`, `KERNEL_SZ 0`, zero susfs strings). susfs is a kernel-source patch and must be compiled into the kernel in **boot.img**.
+
+A prebuilt match exists: **`hot-YUser/OP13_AOSP_KernelSU_SUSFS`** (GitHub). Built from `LineageOS/android_kernel_oneplus_sm8750` branch `lineage-24.0`, for OnePlus 13 dodge/sm8750, Android 17.
+- Exact version match: kernel **6.6.144-4k** (same as the device's `6.6.144-4k-g01ee97578159`), **KernelSU-Next** (pershoot `dev-susfs`), **SUSFS v2.4.0** (`simonpunk/susfs4ksu`, `gki-android15-6.6`).
+- KMI verified against `lineage-24.0-20261213-nightly-dodge` at 100% symbol coverage (PASS). Not tied to a specific nightly (`CONFIG_MODVERSIONS=y`, no `MODULE_SIG_FORCE`).
+- Ships an **AnyKernel3 zip**, not a boot.img — recommended install is recovery sideload, which replaces only the `boot` partition and leaves `init_boot` stock. A boot.img can be repacked from the zip's raw `Image` with magiskboot.
+- Matching asset (6.6.144 release `6.6.144-20261213-1743`): `AK3-OP13-lineage-24.0-6.6.144-KernelSU-Next_33764-SUSFS_v2.4.0.zip`. A newer 6.6.164 line also exists but would require the ROM to be on 6.6.164 first.
+
+**Flash outline (device-side, not done here):** back up current boot.img + init_boot; restore **stock init_boot** (the kernel will now provide KSU, so the LKM patch is removed); sideload the AK3 KSUN+susfs zip to `boot`; reboot; install the KSU-Next manager + `susfs4ksu-module`; then configure susfs to hide module mounts and LineageOS paths. Cautions: bootloop risk (keep the stock backup), a custom kernel can weaken hardware attestation (already teeBroken/Basic-only here, so no loss), and susfs addresses Mount + Custom ROM path-hiding, not the SELinux-context or StrongBox findings on its own.
