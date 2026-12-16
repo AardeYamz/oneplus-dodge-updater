@@ -44,7 +44,7 @@ flowchart LR
 | 1. Lineage recovery + ROM | Flashes LineageOS Recovery, then sideloads the ROM (tap **Apply from ADB** first). |
 | 2. Switch slot + GApps | Reboots to recovery to land on the new slot, then sideloads MindTheGapps. |
 | 3. First boot | Reboots to system once and waits for boot to complete. |
-| 4. OrangeFox | Flashes the OrangeFox recovery (last, since the ROM zip can overwrite the recovery). |
+| 4. OrangeFox | Flashes the OrangeFox recovery (after the ROM, since the ROM zip can overwrite the recovery). |
 | 5. Patch init_boot | Pushes the new `init_boot.img`; you patch it in KernelSU-Next with KMI `android15-6.6`; the script pulls it and checks `vermagic=` is 6.6.x. |
 | Flash and reboot | Flashes the patched `init_boot`, reboots, and you confirm the manager says **Working**. |
 
@@ -78,7 +78,7 @@ Files (all builds must match), under `artifacts\`:
 - `mindthegapps\MindTheGapps-<version>-arm64-<stamp>.zip` (the version must match the Android version of the LineageOS build)
 - `orangefox\OrangeFox-<version>-dodge.zip` (the newest release for `dodge` from the [OrangeFox download page](https://orangefox.download/device/dodge))
 
-Order: LineageOS, then MindTheGapps, then OrangeFox last. The LineageOS zip can overwrite the recovery, so OrangeFox goes on last.
+Order: LineageOS, then MindTheGapps, then OrangeFox. The LineageOS zip can overwrite the recovery, so OrangeFox goes on after it.
 
 ### 0. Prepare OrangeFox's recovery.img (once)
 
@@ -125,7 +125,7 @@ When recovery says it can't verify the signature, choose **Yes**. That's expecte
 
 Tap **Reboot system now**. The first boot can take several minutes. Confirm LineageOS and Google apps work before continuing.
 
-### 5. Install OrangeFox (last)
+### 5. Install OrangeFox
 
 ```powershell
 .\platform-tools\adb.exe reboot bootloader

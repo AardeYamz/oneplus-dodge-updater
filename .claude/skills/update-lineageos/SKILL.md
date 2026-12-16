@@ -23,7 +23,7 @@ Use the current Android SDK Platform-Tools `adb`/`fastboot`. Old adb (1.0.39) fa
 2. User: Apply update -> Apply from ADB. Wait for `sideload` in `adb devices`, then `adb sideload <lineage zip>`. Stopping at ~47% with `Total xfer: 1.00x` is normal.
 3. User: Advanced -> Reboot to recovery (this switches slots), then Apply from ADB again. **Ask the user to confirm the slot switch**: `sideload` showing up can be the old session. Then sideload `artifacts\mindthegapps\MindTheGapps-17.0.0-...zip`, answering Yes to the signature warning.
 4. User: Reboot system now. Wait for `sys.boot_completed`. Check `ro.lineage.version`.
-5. OrangeFox last: extract `artifacts\orangefox\OrangeFox-R12.0_2-dodge.zip` to `artifacts\fox-extract\` (recovery.img must be 104857600 bytes), then `fastboot flash recovery` it. Use `flash`, not `fastboot boot`, which fails with `usb_read failed (31)`.
+5. OrangeFox: extract `artifacts\orangefox\OrangeFox-R12.0_2-dodge.zip` to `artifacts\fox-extract\` (recovery.img must be 104857600 bytes), then `fastboot flash recovery` it. Use `flash`, not `fastboot boot`, which fails with `usb_read failed (31)`.
 6. KernelSU-Next: the update replaces `init_boot`, so root is lost until it is re-patched.
    - `adb push <build>\init_boot.img /sdcard/Download/`.
    - User patches it in the manager (`com.rifsxd.ksunext`): Install -> Select and patch a file. **The KMI must be set manually to `android15-6.6`**; the manager auto-picks `android17-6.18`, which won't load on the 6.6 kernel.
