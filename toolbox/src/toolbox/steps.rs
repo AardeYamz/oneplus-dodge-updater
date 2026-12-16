@@ -123,7 +123,7 @@ impl Toolbox {
     /// Refuse to start when the data folder cannot hold the ROM plus images. Files already on disk count as held, so
     /// a finished download passes and only the missing part plus `SPACE_MARGIN` is asked for. There is no free-space
     /// call on Linux, so the check is skipped there; before a build is picked it asks for the spare only.
-    fn require_space(&self) -> R<()> {
+    pub(crate) fn require_space(&self) -> R<()> {
         let picked = lock(&self.target).as_ref().map(|t| (t.release.clone(), t.dir.clone(), t.zip.clone(), t.local_zip));
         let mut files = Vec::new();
         if let Some((release, dir, zip, local_zip)) = picked {
