@@ -192,6 +192,42 @@ pub fn vermagic(data: &[u8]) -> Option<String> {
     Some(tail[..9 + n].iter().map(|&b| b as char).collect()) // latin1, like the JS version
 }
 
+/// A boot image (or bare kernel Image) built with susfs: the compiled kernel keeps "susfs" in its strings, so a
+/// stock boot image never matches. Used to refuse flashing a boot.img that is not actually a susfs kernel.
+pub fn has_susfs(data: &[u8]) -> bool {
+    data.windows(5).any(|w| w == b"susfs")
+}
+
+/// `dumpsys package <pkg>`: the integer `versionCode=NNN` (the first one). None when the package is not installed.
+pub fn pkg_version_code(out: &str) -> Option<u64> {
+    out.match_indices("versionCode=").find_map(|(i, _)| {
+        let n: String = out[i + 12..].chars().take_while(char::is_ascii_digit).collect();
+        n.parse().ok()
+    })
+}
+
+/// Whether `ksud susfs support` / `ksud susfs version` say susfs is active in the running kernel. A version like
+/// "2.4.0" or "v2.4.0" counts; a support line counts when it affirms support and does not deny it ("not"/"unsupported").
+pub fn susfs_supported(support: &str, version: &str) -> bool {
+    let s = support.trim().to_ascii_lowercase();
+    let affirms = matches!(s.as_str(), "true" | "1" | "yes") || (s.contains("support") && !s.contains("not") && !s.contains("unsupport"));
+    let v = version.trim().trim_start_matches('v');
+    let versioned = v.split('.').count() >= 2 && v.starts_with(|c: char| c.is_ascii_digit());
+    affirms || versioned
+}
+
+/// A `fastboot getvar <key>` line, e.g. "current-slot: b" -> "b". fastboot prints getvar to stderr.
+pub fn fastboot_var(out: &str, key: &str) -> Option<String> {
+    let needle = format!("{key}:");
+    out.lines().find_map(|l| l.trim().strip_prefix(&needle).map(|v| v.trim().to_string())).filter(|v| !v.is_empty())
+}
+
+/// Number of module directories in `ls -1 /data/adb/modules` (blank lines and lost+found skipped). Paired with the
+/// count of module mounts to spot "modules installed but nothing mounted" — the sign of a KSU manager older than the kernel.
+pub fn module_dirs(ls: &str) -> usize {
+    ls.lines().map(str::trim).filter(|l| !l.is_empty() && *l != "lost+found").count()
+}
+
 /// One `.env` line: KEY=value, optional quotes, `#` comments. Was `/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/i`.
 pub fn env_line(line: &str) -> Option<(String, String)> {
     if line.trim().starts_with('#') {
@@ -372,6 +408,22 @@ mod tests {
         assert_eq!(fastboot_product("product: dodge\nFinished. Total time: 0.001s\n").as_deref(), Some("dodge"));
         assert_eq!(fastboot_product("product: \nFinished.\n"), None);
         assert_eq!(fastboot_product("< waiting for any device >"), None);
+    }
+
+    #[test]
+    fn susfs_markers() {
+        assert!(has_susfs(b"\0\0Linux version 6.6.144-4k\0susfs_init\0"));
+        assert!(!has_susfs(b"Linux version 6.6.144-4k-g01ee97578159\0"));
+        assert_eq!(pkg_version_code("    versionCode=33766 minSdk=34\n    versionName=v3.4.2"), Some(33766));
+        assert_eq!(pkg_version_code("Unable to find package"), None);
+        // supported: a version, or an affirming support line; not a denial
+        assert!(susfs_supported("", "2.4.0") && susfs_supported("", "v2.4.0"));
+        assert!(susfs_supported("true", "") && susfs_supported("SUSFS is supported", ""));
+        assert!(!susfs_supported("not supported", "") && !susfs_supported("unsupported", "") && !susfs_supported("", ""));
+        assert_eq!(fastboot_var("current-slot: b\nFinished. Total time: 0.00s", "current-slot").as_deref(), Some("b"));
+        assert_eq!(fastboot_var("(bootloader) slot-count: 2\n", "current-slot"), None);
+        assert_eq!(module_dirs("tricky_store\nzygisk_vector\n\nlost+found\n"), 2);
+        assert_eq!(module_dirs(""), 0);
     }
 
     #[test]

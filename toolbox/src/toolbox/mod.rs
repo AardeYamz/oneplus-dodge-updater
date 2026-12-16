@@ -9,6 +9,7 @@ mod fetch;
 mod proc;
 mod settings;
 mod steps;
+mod susfs;
 mod ui;
 
 use crate::util::{lock, R};
@@ -52,6 +53,10 @@ enum Step {
     PruneRun,
     Reboot,
     Custom,
+    BackupBoot,
+    FlashSusfs,
+    RollbackSusfs,
+    SusfsCheck,
 }
 
 impl Step {
@@ -74,6 +79,10 @@ impl Step {
             "pruneRun" => Self::PruneRun,
             "reboot" => Self::Reboot,
             "custom" => Self::Custom,
+            "backupBoot" => Self::BackupBoot,
+            "flashSusfs" => Self::FlashSusfs,
+            "rollbackSusfs" => Self::RollbackSusfs,
+            "susfsCheck" => Self::SusfsCheck,
             _ => return None,
         })
     }
@@ -225,6 +234,10 @@ impl Toolbox {
             Step::PruneRun => self.prune_run(&arg("from"), &arg("to")),
             Step::Reboot => self.reboot(&arg("to")).map(Value::from),
             Step::Custom => self.custom(&arg("line")).map(Value::from),
+            Step::BackupBoot => self.backup_boot().map(Value::from),
+            Step::FlashSusfs => self.flash_susfs().map(Value::from),
+            Step::RollbackSusfs => self.rollback_susfs().map(Value::from),
+            Step::SusfsCheck => self.susfs_check(),
         };
         if timed {
             self.set_journal(None);
