@@ -4,6 +4,8 @@ A runbook for replacing the stock LineageOS kernel with a KernelSU-Next + **SUSF
 
 > **What SUSFS buys you:** it can hide module mounts and paths from a local detector (the Duck Detector **Mount** and **Custom ROM** cards). It does **not** change Play Integrity (stays **Basic** on a shared-pool software keybox), and it does **not** fix the **TEE/StrongBox**, **Zygisk/ptrace**, or **SELinux KSU-context** detections. Weigh the bootloop risk against a local-detector-only payoff.
 
+The toolbox does steps 2-4 and 7: **Back up boot**, **Build SUSFS boot.img** (downloads the matching kernel, checks its SHA-256, repacks it), **Flash SUSFS boot**, **Roll back to backup**. The commands below are the manual equivalent.
+
 ## 0. Prerequisites
 
 - Bootloader unlocked (this device already is; `verifiedbootstate` shows `orange` under the PIF spoof).

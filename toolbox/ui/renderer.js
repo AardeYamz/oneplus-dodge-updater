@@ -16,10 +16,11 @@ const STEPS = [
   { id: 'pullAndFlashKsu', title: 'Pull, check and flash the patched init_boot', desc: 'Checks vermagic matches the KMI before flashing.', tap: 'In KernelSU-Next: Install → Select and patch a file → the pushed init_boot. Set the KMI manually (android15-6.6); the auto pick is wrong.', confirm: 'Patched with the right KMI? Flash it to init_boot?' },
 ];
 
-// SUSFS flow (advanced, separate from autorun). Mirrors docs/susfs-flash-guide.md: back up boot, flash a verified SUSFS boot.img, check it, roll back.
+// SUSFS flow (advanced, separate from autorun). Mirrors docs/susfs-flash-guide.md: back up boot, build the SUSFS boot.img, flash it, check it, roll back.
 const SUSFS_STEPS = [
   { id: 'backupBoot', title: 'Back up boot', desc: 'Pulls the live boot + init_boot partitions (needs root) to artifacts\\susfs\\backup\\. Do this before flashing SUSFS.' },
-  { id: 'flashSusfs', title: 'Flash SUSFS boot', desc: 'Verifies the SUSFS boot.img (susfs marker + KMI), then flashes it to the active boot slot and restores this build\'s stock init_boot. Needs a backup, the picked build, and the SUSFS boot.img set in Settings.', confirm: 'Reboot to the bootloader and flash the SUSFS boot.img (plus stock init_boot)?' },
+  { id: 'buildSusfs', title: 'Build SUSFS boot.img', desc: 'Downloads the KernelSU-Next + SUSFS kernel built for the running kernel commit (hot-YUser/OP13_AOSP_KernelSU_SUSFS), checks its SHA-256, repacks it into the backed-up boot with magiskboot (needs root) and sets it in Settings. Flashes nothing.' },
+  { id: 'flashSusfs', title: 'Flash SUSFS boot', desc: 'Verifies the SUSFS boot.img (susfs marker + KMI), then flashes it to the active boot slot and restores this build\'s stock init_boot. Needs a backup, the picked build, and a SUSFS boot.img ("Build SUSFS boot.img" sets it).', confirm: 'Reboot to the bootloader and flash the SUSFS boot.img (plus stock init_boot)?' },
   { id: 'susfsCheck', title: 'Check SUSFS', desc: 'Reports susfs state, kernel, the KSU-Next manager version and whether modules are mounted. Warns if susfs is gone after an OTA, or the manager app is older than the kernel\'s API.' },
   { id: 'rollbackSusfs', title: 'Roll back to backup', desc: 'Restores the boot + init_boot saved by "Back up boot".', confirm: 'Reboot to the bootloader and restore the backed-up boot + init_boot?' },
 ];
