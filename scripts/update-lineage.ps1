@@ -151,7 +151,7 @@ Wait-Tap 'On the phone: Reboot system now (first boot takes several minutes)'
 Wait-Boot
 Write-Host "Booted: $(adb shell getprop ro.lineage.version)"
 
-# --- 4. OrangeFox last ---
+# --- 4. OrangeFox ---
 Enter-Bootloader
 Invoke-Native fastboot flash recovery "$Art\fox-extract\recovery.img"
 Invoke-Native fastboot reboot; Wait-Boot
