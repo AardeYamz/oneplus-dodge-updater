@@ -75,6 +75,30 @@ function log({ text, kind }) {
   $('log').scrollTop = $('log').scrollHeight;
 }
 
+// For the page's own lines; the Rust side stamps its lines the same way.
+function note(text, kind) {
+  log({ text: `[${new Date().toTimeString().slice(0, 8)}] ${text}`, kind });
+}
+
+// The header timer: one step, or a whole autorun including the time its prompts wait. Returns the function that stops it.
+let autorunning = false;
+function startTimer() {
+  const started = Date.now();
+  const show = () => {
+    const s = Math.floor((Date.now() - started) / 1000);
+    const text = [s >= 3600 && Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].filter((n) => n !== false).map((n) => String(n).padStart(2, '0')).join(':');
+    $('timer').textContent = '⏱ ' + text;
+    return text;
+  };
+  $('timer').hidden = false;
+  show();
+  const id = setInterval(show, 500);
+  return () => {
+    clearInterval(id);
+    return show();
+  };
+}
+
 function setBusy(on) {
   busy = on;
   document.querySelectorAll('button:not(#cancel):not(#clear):not([data-yl-theme-toggle])').forEach((b) => (b.disabled = on));
@@ -86,7 +110,9 @@ async function call(name, args, li) {
   setBusy(true);
   li?.classList.remove('done', 'failed');
   li?.classList.add('active');
+  const stop = autorunning ? null : startTimer();
   const r = await tb.step(name, args);
+  stop?.();
   li?.classList.remove('active');
   li?.classList.add(r.ok ? 'done' : 'failed');
   setBusy(false);
@@ -119,7 +145,7 @@ function renderSteps() {
       if (!r) return false;
       if (!r.ok) { result.textContent = '✖ ' + r.error; return false; }
       result.textContent = typeof r.result === 'string' ? r.result : s.id === 'susfsCheck' ? describeSusfs(r.result) : describeBuild(r.result);
-      if (s.id === 'pickBuild') log({ text: result.textContent, kind: r.result.majorChange ? 'err' : 'ok' });
+      if (s.id === 'pickBuild') note(result.textContent, r.result.majorChange ? 'err' : 'ok');
       return true;
     };
     li.querySelector('button').onclick = () => run();
@@ -199,27 +225,34 @@ async function loadBuilds() {
 
 // Chains the steps from the chosen one. Phone taps and every `confirm` prompt (reboot, flash, slot switch) are asked at each step, autorun or not; Cancel in a prompt, a failed step or the Cancel button stops the run.
 async function autorun() {
-  if (busy) return;
+  if (busy || autorunning) return;
   const from = Number($('from').value);
   const todo = runners.slice(from);
   const flashes = todo.filter((r) => r.s.confirm).map((r) => '• ' + r.s.title).join('\n');
   if (!(await ask('Autorun', `Run ${todo.length} steps from "${todo[0].s.title}" to the end?\n\nThis reboots the phone and flashes:\n${flashes}\n\nYou'll be asked to confirm the phone taps and each flash or slot-switch question before its step.`, { ok: 'Start' }))) return;
-  log({ text: '--- Autorun started ---', kind: 'info' });
-  for (const { s, li, run } of todo) {
-    if (s.tap && !(await ask(s.title, `📱 ${s.tap}\n\nOK when the phone is ready, Cancel to stop the autorun.`))) {
-      log({ text: `Autorun stopped before "${s.title}".`, kind: 'err' });
-      return;
+  note('--- Autorun started ---', 'info');
+  const stop = startTimer();
+  autorunning = true;
+  try {
+    for (const { s, li, run } of todo) {
+      if (s.tap && !(await ask(s.title, `📱 ${s.tap}\n\nOK when the phone is ready, Cancel to stop the autorun.`))) {
+        note(`Autorun stopped before "${s.title}" after ${stop()}.`, 'err');
+        return;
+      }
+      if (s.pause && !(await ask(s.title, `⏸ ${s.pause}\n\nOK to continue, Cancel to stop the autorun.`))) {
+        note(`Autorun stopped before "${s.title}" after ${stop()}.`, 'err');
+        return;
+      }
+      if (!(await run())) {
+        note(`Autorun stopped at "${s.title}" after ${stop()}.`, 'err');
+        return;
+      }
     }
-    if (s.pause && !(await ask(s.title, `⏸ ${s.pause}\n\nOK to continue, Cancel to stop the autorun.`))) {
-      log({ text: `Autorun stopped before "${s.title}".`, kind: 'err' });
-      return;
-    }
-    if (!(await run())) {
-      log({ text: `Autorun stopped at "${s.title}".`, kind: 'err' });
-      return;
-    }
+    note(`--- Autorun finished in ${stop()} ---`, 'ok');
+  } finally {
+    autorunning = false;
+    stop();
   }
-  log({ text: '--- Autorun finished ---', kind: 'ok' });
 }
 
 function describeBuild(b) {
@@ -314,7 +347,7 @@ $('latest').onclick = async () => {
     $('build').value = '';
     loadBuilds();
   }
-  if (r?.ok) log({ text: describeBuild(r.result), kind: r.result.majorChange ? 'err' : 'ok' });
+  if (r?.ok) note(describeBuild(r.result), r.result.majorChange ? 'err' : 'ok');
 };
 $('cancel').onclick = () => tb.cancel();
 $('clear').onclick = () => ($('log').textContent = '');

@@ -3,12 +3,22 @@
 use crate::toolbox::Toolbox;
 use serde_json::{json, Value};
 use std::{
+    borrow::Cow,
     fs,
     io::Write,
     path::PathBuf,
     process::{Command, Stdio},
 };
 use tauri::Emitter;
+use time::{OffsetDateTime, Time};
+
+/// `[HH:MM:SS] text`. Command output (`out`) arrives in chunks that split lines, so it is left as it is.
+fn stamp<'a>(text: &'a str, kind: &str, now: Time) -> Cow<'a, str> {
+    if kind == "out" {
+        return text.into();
+    }
+    format!("[{:02}:{:02}:{:02}] {text}", now.hour(), now.minute(), now.second()).into()
+}
 
 #[cfg(windows)]
 const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -16,7 +26,9 @@ const DETACHED_PROCESS: u32 = 0x0000_0008;
 impl Toolbox {
     /// One `log` event for the page. `proc::run` batches this: a step can produce a lot of output.
     /// The same text is appended to artifacts\log.txt, so the record outlives the window and any trimming of the pane.
+    /// Every line but a command's own output starts with the local time.
     pub(crate) fn log(&self, text: &str, kind: &str) {
+        let text = &*stamp(text, kind, OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc()).time());
         let _ = self.app.emit("log", json!({ "text": text, "kind": kind }));
         let file = self.artifact(&["log.txt"]);
         if let Some(dir) = file.parent() {
@@ -58,5 +70,17 @@ impl Toolbox {
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut c, DETACHED_PROCESS);
         let _ = c.spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stamps_every_line_but_command_output() {
+        let now = Time::from_hms(9, 5, 7).unwrap();
+        assert_eq!(stamp("--- step download ---", "info", now), "[09:05:07] --- step download ---");
+        assert_eq!(stamp("serving: (~47%)", "out", now), "serving: (~47%)");
     }
 }

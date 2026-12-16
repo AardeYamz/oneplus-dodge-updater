@@ -31,7 +31,8 @@ const PIPE_DRAIN: Duration = Duration::from_millis(500);
 // The UI offers to stop a command that looks stuck. A flash normally takes seconds, so it is timed from its start. A sideload
 // takes minutes and sits silent near 47% while the phone installs, so it is timed from its last output.
 const FLASH_STALL: Duration = Duration::from_secs(30);
-const STALL_AGAIN: Duration = Duration::from_secs(120); // also the sideload's first delay
+const SIDELOAD_STALL: Duration = Duration::from_secs(150); // a ROM install has been silent for 147 s
+const STALL_AGAIN: Duration = Duration::from_secs(120); // after "Keep waiting" on either prompt
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -104,7 +105,7 @@ impl Toolbox {
         let started = Instant::now();
         let mut since = started;
         let (mut last_output, mut longest_silence) = (started, Duration::ZERO);
-        let mut warn_after = if watch == Some("flash") { FLASH_STALL } else { STALL_AGAIN };
+        let mut warn_after = if watch == Some("flash") { FLASH_STALL } else { SIDELOAD_STALL };
         loop {
             if let Some(kind) = watch.filter(|_| exited_at.is_none() && since.elapsed() >= warn_after) {
                 let _ = self.app.emit("stall", json!({ "kind": kind, "secs": since.elapsed().as_secs() }));
@@ -135,7 +136,7 @@ impl Toolbox {
                 last_output = Instant::now();
                 if watch == Some("sideload") {
                     since = Instant::now();
-                    warn_after = STALL_AGAIN;
+                    warn_after = SIDELOAD_STALL;
                     let _ = self.app.emit("stall", Value::Null); // it moved again
                     // `adb sideload` prints "serving: 'x.zip' (~47%)"; show that instead of an empty bar.
                     if let Some(done) = percent(&text) {
