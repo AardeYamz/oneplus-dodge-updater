@@ -853,3 +853,19 @@ A prebuilt match exists: **`hot-YUser/OP13_AOSP_KernelSU_SUSFS`** (GitHub). Buil
 **PIF module.** KOWX712 PIF `v4.9-inject-s`: Spoof Build / Build(Play Store) / Props ON; Provider / Signature / Sdk OFF (correct for a software keybox). WebUI warns **"pif.prop is likely outdated, consider fetching"** — a Fetch would refresh the spoofed fingerprint (good upkeep) but does not fix the boot-context Danger.
 
 **Current device state:** running the susfs kernel (`6.6.144-4k`), KSU-Next API 7 (manager 33766 / kernel 33764), modules + Zygisk + TEESimulator up, Play Integrity Basic, TAKR 65 keybox. susfs supported but unconfigured. Rollback staged at `C:\Users\Yannis Lam\dodge-flash\backup\` (fastboot flash `boot_b` + `init_boot_b` from the two backups).
+
+### 2026-12-15 (evening, cont.): configured susfs mount-hiding; /proc/version spoof blocked by the kernel
+
+Resumed the parked susfs config. Used `ksu_susfs` (universal binary from `sidex15/susfs4ksu-module` R28, `tools/ksu_susfs_arm64`); it reports **susfs v2.4.0 (ABI: sys_reboot)**, matching the kernel.
+
+**Mount — fixed.** The only suspect mount is the `zygisk_vector` dex2oat bind (mountpoint `/apex/com.android.art/bin/dex2oat64`, source `/adb/modules/zygisk_vector/bin/dex2oat64`, `shared:43`). KSU-Next per-app `umount_modules` was already on for Duck (uid 10170) but Duck's Mount probe spawns an isolated zygote process that sees init's namespace, so the bind stayed visible. Fix: `ksu_susfs hide_sus_mnts_for_non_su_procs 1` — KSU-Next auto-tags its own module mounts, so this one toggle hides them from **all non-su processes** (isolated process included). Verified: a non-su `adb shell` went from seeing the dex2oat line to **0**, while root (`/proc/1/mountinfo`) still sees it. `add_sus_mount` was not needed and in fact returns `-ENOTSUPP` on this kernel (see below).
+
+Duck after: **Mount Danger → Info** ("Mount observation coverage is limited"), total **4 Danger / 3 Warning** (was 5/3 right after the flash, 4/4 pre-flash — best state yet). Memory / Native Root / SU / Sui also read Info now. Remaining Dangers: SELinux (`u:r:adbroot:s0` netlink socket), System Properties (boot-context), TEE (software keybox), Zygisk (ptrace).
+
+**Persisted.** `cp ksu_susfs /data/adb/ksu_susfs` + `/data/adb/post-fs-data.d/99-susfs-hide.sh` (runs `hide_sus_mnts_for_non_su_procs 1` each boot). **Reboot-verified**: after a full reboot the non-su shell still sees 0 dex2oat. Play Integrity unaffected (mount hiding doesn't touch attestation).
+
+**System Properties — not fixable on this kernel.** The "modified boot context" tell is in `/proc/version`: `Linux version 6.6.144-4k (build-user@build-host) … #1 SMP PREEMPT Sun Dec 13 … 2026` (generic build host, release missing the `-g01ee97578159` hash; stock, from the backup boot's kernel, is `6.6.144-4k-g01ee97578159 (root@696413c7ae87) …`).
+- `set_uname 6.6.144-4k-g01ee97578159 …` **only spoofs the `uname()` syscall, not `/proc/version`** on this build — and it then made `uname -r` disagree with `/proc/version` (a new cross-check inconsistency), so it was **reverted** (`set_uname default default`).
+- `add_open_redirect /proc/version <fake>` (the proper fix) returns **`-ENOTSUPP` ("not supported, enable it in kernel")**, same as `add_sus_mount`/`add_sus_path`. Despite `ksud susfs features` listing SUS_MOUNT / SUS_PATH / OPEN_REDIRECT, this pershoot/hot-YUser build only actually wires **`hide_sus_mnts_for_non_su_procs`** and **`set_uname`**. So `/proc/version` can't be spoofed here; System Properties stays Danger until a kernel is built with those susfs ioctls enabled (candidate follow-up: rebuild `~/GitHub/oneplus-dodge-kernel` with them, or file upstream).
+
+**Net device state:** susfs kernel + mount-hiding (persistent), KSU-Next API 7, Play Integrity Basic, TAKR 65 keybox, Duck 4 Danger / 3 Warning. Rollback still staged at `C:\Users\Yannis Lam\dodge-flash\backup\`.
