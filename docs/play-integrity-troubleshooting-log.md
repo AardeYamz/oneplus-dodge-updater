@@ -829,3 +829,27 @@ A prebuilt match exists: **`hot-YUser/OP13_AOSP_KernelSU_SUSFS`** (GitHub). Buil
 - Matching asset (6.6.144 release `6.6.144-20261213-1743`): `AK3-OP13-lineage-24.0-6.6.144-KernelSU-Next_33764-SUSFS_v2.4.0.zip`. A newer 6.6.164 line also exists but would require the ROM to be on 6.6.164 first.
 
 **Flash outline (device-side, not done here):** back up current boot.img + init_boot; restore **stock init_boot** (the kernel will now provide KSU, so the LKM patch is removed); sideload the AK3 KSUN+susfs zip to `boot`; reboot; install the KSU-Next manager + `susfs4ksu-module`; then configure susfs to hide module mounts and LineageOS paths. Cautions: bootloop risk (keep the stock backup), a custom kernel can weaken hardware attestation (already teeBroken/Basic-only here, so no loss), and susfs addresses Mount + Custom ROM path-hiding, not the SELinux-context or StrongBox findings on its own.
+
+### 2026-12-15 (evening): flashed susfs kernel; manager-version fix; susfs not yet effective vs Duck
+
+**Goal:** add susfs to hide root from Duck Detector. Only Mount (and maybe Custom ROM) is susfs-addressable; TEE (StrongBox/keybox), Zygisk (ptrace) and SELinux(KSU contexts) are not. Play Integrity is Basic regardless.
+
+**Kernel source.** The local `kernelsu_next_patched_*.img` gives no susfs (it is a KSU-Next **LKM init_boot** patch: ships `kernelsu.ko`, `KERNEL_SZ 0`). susfs is a kernel patch and must be in **boot.img**. Used `hot-YUser/OP13_AOSP_KernelSU_SUSFS` release `6.6.144-20261213-1743`, asset `AK3-OP13-lineage-24.0-6.6.144-KernelSU-Next_33764-SUSFS_v2.4.0.zip` — built from the device's exact kernel commit `01ee97578159`, pershoot KSU-Next `dev-susfs`, SUSFS v2.4.0. (The user's own `~/GitHub/oneplus-dodge-kernel` build is the same fork/commit, unbooted/unverified — not used.)
+
+**Flash (slot _b).** Repacked stock `boot_b` with the AK3 `Image` via magiskboot (`boot_susfs.img`, sha `2784ec04…`). Reviewed by an Opus 5.5 pass: image correct, hand-repack == what AnyKernel3 does, flash boot + stock init_boot together, no vbmeta step (verity already off, `orange`). Flashed `boot_susfs.img` to `boot_b` and stock `init_boot_20261208.img` to `init_boot_b` in one fastboot session; rebooted. Booted fine (no bootloop). All PC artifacts + verified backups in `C:\Users\Yannis Lam\dodge-flash\` (`backup/boot_b-20261215.img` sha `6b0ffb59…`, `backup/init_boot_b-20261215.img` sha `9f147ed1…`).
+
+**Manager-version mismatch (the gotcha).** First boot: KSU granted root but **no modules mounted** (no Zygisk, no TEESimulator daemon, 160 vs 171 mounts). Cause, shown on the KSU-Next manager screen: kernel is **API 7** (`33764-7`) but the installed manager was **API 5** (`33355-5`) — banner *"manager version 5 is too low… upgrade to 7 or higher"*. Fix: installed matching manager `KernelSU_Next_v3.4.2-411-g27f6c02a_33766-release.apk` (API 7, from `KernelSU-Next/KernelSU-Next` CI artifact) over the old one, rebooted. Modules then mounted: zygiskd64, vectord, TEESimulator all up; manager + kernel both API 7; SuSFS v2.4.0 Supported; ReZygisk enabled.
+
+**Results after the fix.**
+- **Play Integrity: still Basic** (`MEETS_BASIC_INTEGRITY`, PLAY_RECOGNIZED, LICENSED) — flash did not break attestation.
+- **Duck Detector: 5 Danger / 3 Warning** — *worse* than the pre-flash 4/4:
+  - **SELinux improved** — the `ksu`/`ksu_file`/`xposed`/`zygisk` contexts are gone; only `u:r:adbroot:s0` + shell→su remain.
+  - **System Properties → Danger (new)** — "modified boot context": the custom boot's kernel version string (`6.6.144-4k`, `build-user@build-host`) is a cross-source drift vs the ROM. Needs susfs **uname/bootconfig spoofing**, not addressed yet.
+  - **Mount unchanged** — susfs is not configured to hide anything yet.
+  - TEE, Zygisk unchanged.
+
+**Why susfs doesn't yet help Mount.** KSU-Next per-app **`umount_modules` is already true** for Duck (uid 10170), but Duck's Mount probe spawns an **Android 17 zygote_next isolated process** that sees init's original namespace, bypassing per-app `try_umount`. The `zygisk_vector` `dex2oat64` bind (`shared:43`, `root=/adb/modules/zygisk_vector/bin/dex2oat64`) stays visible. Beating that needs susfs **`sus_mount`** (whole-uid, kernel-level), which needs the **`ksu_susfs` binary** — not present. `ksud susfs` only manages the guard LKM; the binary ships with the **susfs4ksu module** (`sidex15/susfs4ksu-module`). Its stable R28 (Jul 2026) predates susfs v2.4.0 and caps the zygote-iso-service umount at susfs ≤2.0.0, so a nightly build may be needed; config error at boot can bootloop. **Not installed — left as the open next step.**
+
+**PIF module.** KOWX712 PIF `v4.9-inject-s`: Spoof Build / Build(Play Store) / Props ON; Provider / Signature / Sdk OFF (correct for a software keybox). WebUI warns **"pif.prop is likely outdated, consider fetching"** — a Fetch would refresh the spoofed fingerprint (good upkeep) but does not fix the boot-context Danger.
+
+**Current device state:** running the susfs kernel (`6.6.144-4k`), KSU-Next API 7 (manager 33766 / kernel 33764), modules + Zygisk + TEESimulator up, Play Integrity Basic, TAKR 65 keybox. susfs supported but unconfigured. Rollback staged at `C:\Users\Yannis Lam\dodge-flash\backup\` (fastboot flash `boot_b` + `init_boot_b` from the two backups).
