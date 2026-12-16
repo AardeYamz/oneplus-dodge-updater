@@ -17,6 +17,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: AardeYamz/infra-workflows/.github/workflows/dependabot-auto-merge.yml@4a6a367f18441e668d32a114568b8a8eb7b81469 # v1.24.12
+    uses: AardeYamz/infra-workflows/.github/workflows/dependabot-auto-merge.yml@a61ad04837b95ff35a8bb317853aad5bca69267f # v1.24.13
     with:
       required-workflow: Build
