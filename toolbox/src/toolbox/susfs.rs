@@ -1,5 +1,5 @@
-//! The susfs path: swap in a KernelSU-Next + SUSFS boot.img, verify it first, back up and roll back. Separate from the
-//! linear "Manual flash" steps because susfs replaces boot (not init_boot/LKM) and is re-applied after every OTA.
+//! The susfs path, the last steps of the main flow: swap in a KernelSU-Next + SUSFS boot.img, verify it first, back up and roll back.
+//! susfs replaces boot (not init_boot/LKM) and is re-applied after every OTA.
 //! Mirrors docs/susfs-flash-guide.md. One function per susfs step id in ui/renderer.js.
 use crate::parse::{self, RemoteFile};
 use crate::toolbox::proc::must;
@@ -73,10 +73,7 @@ impl Toolbox {
             // boot comes first, so refusing here also leaves the init_boot backup alone.
             if part == "boot" && out.is_file() && parse::has_susfs(&fs::read(&new).map_err(err)?) {
                 let _ = fs::remove_file(&new);
-                return Err(format!(
-                    "The phone already runs a SUSFS kernel: keeping the existing backup in {}. Roll back first to take a new one.",
-                    dir.display()
-                ));
+                return Ok(format!("The phone already runs a SUSFS kernel: kept the existing backup in {}.", dir.display()));
             }
             fs::rename(&new, &out).map_err(err)?;
             let sha = self.sha256(&out)?;
