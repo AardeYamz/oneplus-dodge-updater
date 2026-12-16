@@ -843,3 +843,154 @@ adb shell su -c "sh /data/adb/modules/playintegrityfix/killpi.sh"
 ```
 
 **Expectation:** a public pool keybox has not passed Device here. Entry 66 has OnePlus provenance and `APPROVED` RKP, but it is still a public file and not tested here. Entry 65 is shared (`certs_issued 64`). Test whichever you download with one kblack check. If it gives only Basic, it still replaces the expiring pool key. Device and Strong still need a private keybox.
+
+---
+
+## UPDATE — 2026-12-15 16:25 EST — Cold retest (one check, after ~22h uptime)
+
+**State:** unchanged known-good 9-module stack (TA_utl, encore, hma_oss_zygisk, playintegrityfix, rezygisk, treat_wheel, tricky_store, vbmeta_disguiser, zygisk_vector), none disabled; TrickyStoreOSS daemon up; pool keybox (`90e5560d…`) still active. Device up 21h58m since the 18:19 soft reboot.
+
+**Procedure:** `killdg.sh` (kill `gms.unstable`, force-stop kblack + Play Store), then **one** kblack Check, verdict read from the `{}` Json view. Logcat: TrickyStoreOSS served the cached `integrity.api.key.alias` key, Finsky generated the attestation record, **no 429 / IntegrityException**.
+
+**Verdict:** `requestDetails.timestampMillis = 1797369922062` (= 2026-12-15 21:25:22 UTC, fresh). `deviceRecognitionVerdict: [MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED. **Basic ✅ / Device ❌ / Strong ❌**, same as every prior standard-API read. Screenshot: `/data/local/tmp/pi2/p5_retest-json.png`.
+
+**Takeaway:** the 429 caveat in PR #205 does not change the conclusion: a cold, unthrottled read matches. Basic is stable across ~22h of uptime. **Still outstanding:** the pool keybox leaf expires **2026-12-16 06:14 UTC**; expect Basic to be at risk after that unless a fresh private keybox is installed.
+
+---
+
+## UPDATE — 2026-12-15 16:30–16:37 EST — Keybox swap: T.A.K.R. 65 / 66 / 67 (replaces the expiring pool key)
+
+**Why:** the pool keybox (`90e5560d…`, the same key as T.A.K.R. 57) expires **2026-12-16 06:14 UTC**. The user downloaded three newer T.A.K.R. entries from `keybox.kowx712.cc` (the download needs a captcha, so the user fetched them by hand).
+
+**Checked on the PC first** (openssl + Google's live CRL at `android.googleapis.com/attestation/status`, 1,325 entries):
+
+| Entry | Leaf serial | Leaf expires (UTC) | Chain | On CRL | Private key ↔ leaf |
+|---|---|---|---|---|---|
+| T.A.K.R. 65 | `9b7c9a4fee3498ea378e191481d13ba0` | 2026-12-24 22:56 | 4 certs, each verifies, root = Key Attestation CA1 | clean (all 4) | match |
+| T.A.K.R. 66 | `ea0a689e1367a23ff52e382c4950352d` | 2026-12-26 08:19 | same | clean | match |
+| T.A.K.R. 67 | `4773c678fec6dbd1c1adf0daf5498190` | 2026-12-27 06:38 | same | clean | match |
+
+The certificates do not carry the RKP manufacturer (only the site's metadata does), so OnePlus vs Xiaomi provenance could not be checked locally.
+
+**Procedure (no reboot, current 9-module stack):** `/data/local/tmp/kbswap.sh <file>` copies the keybox in (root:root 600), kills and restarts `TrickyStoreOSS` via `service.sh` (log: `Successfully updated 1 keyboxes`), then `killdg.sh`. One kblack check per key, read from the Json view. The check script aborts if kblack is not in front (the first attempt ran while Spotify was foreground and was discarded).
+
+**Proof each test used the new key:** after each swap TrickyStore logged `Generating EC keypair` for Play Store's `integrity.api.key.alias`, and the persisted key file `/data/adb/tricky_store/keys/10143/*.bin` contained the new leaf serial (and not the old one).
+
+| Key | Time (UTC) | Verdict |
+|---|---|---|
+| T.A.K.R. 65 | 21:33:35 | `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED |
+| T.A.K.R. 67 | 21:34:37 | `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED |
+| T.A.K.R. 66 | 21:35:20 | `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED |
+| T.A.K.R. 67 (final) | 21:36:20 | `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED |
+
+No 429. **Basic ✅ / Device ❌ / Strong ❌ on all three.** These keys keep Basic alive past tonight's expiry, but none gets Device: shared-pool keys are still refused server-side, whatever their provenance.
+
+**Left running:** **T.A.K.R. 67** (sha256 `6c70cec8…`, expires 2026-12-27 06:38 UTC). The old pool key is saved at `/data/local/tmp/pi4-backup-20261215/keybox.pool.xml`; 65 and 66 stay at `/data/local/tmp/kb_takr65.xml` / `kb_takr66.xml`. **Next expiry: 2026-12-27** — swap in a newer entry before then.
+
+**Still staged (applies on next reboot):** TEESimulator-RS v6.0.1-282 (replaces TrickyStore-OSS in the `tricky_store` slot) and KOWX712 PIF [INJECT] v4.9 (replaces osm0sis PIF), from the Specter-stack retest. Specter v2.0.0 itself was **not** installed: KSU's security rule needs a physical volume-down press. The pre-swap module dirs are backed up in `/data/local/tmp/pi4-backup-20261215/`.
+
+### 2026-12-15 22:49 UTC: Duck Detector with T.A.K.R. 67
+
+Fresh scan (app force-stopped first). TrickyStore minted new keys for Duck Detector (uid 10170) at 17:49 local under the T.A.K.R. 67 keybox (sha256 `6c70cec8…` confirmed), so the TEE result reflects the new key.
+
+Same four **Danger** cards as the Dec 14 audit, nothing new and nothing cleared:
+
+- **Mount:** 1 critical mount signal.
+- **SELinux:** enforcing, but Netlink socket relabels recognize root policy (`ksu`, `ksu_file`, `xposed_data`, `adbroot`, `xposed_file`, `zygisk_file`); a DirtySepolicy-style query allows shell → su.
+- **TEE:** "Attestation aligned; local probes need review". **RKP map[3]=Xiaomi** vs OnePlus (`MANUFACTURER_FOR_ATTESTATION` and `ro.product.manufacturer`), unchanged from the pool key. The new keybox did not fix the manufacturer mismatch, because T.A.K.R. 67 itself is a Xiaomi key (see below).
+- **Zygisk:** system ptrace evidence detected.
+
+**Where `RKP map[3]` comes from.** It is the keybox, not the phone. Every RKP-provisioned keybox leaf carries a Google *provisioning info* extension (OID `1.3.6.1.4.1.11129.2.1.30`), a CBOR map; key `3` is the manufacturer of the device the key was pulled from. TrickyStore uses the keybox leaf as the intermediate under each key it mints, so Duck Detector reads that map and compares it with `ro.product.manufacturer`. The earlier `openssl -ext` check missed it because openssl does not know the OID. Decoded:
+
+| Keybox | 1 (certs issued) | 3 (manufacturer) | 5 (approval) | 7 (patch) | 8 (boot state) |
+|---|---|---|---|---|---|
+| T.A.K.R. 65 | 64 | **OnePlus** | NOT_APPROVED | 2026-11-01 | orange |
+| T.A.K.R. 66 | 1 | **OnePlus** | APPROVED, class TABLET | 2025-09-01 | orange |
+| T.A.K.R. 67 | 64 | Xiaomi | NOT_APPROVED | 2026-05-01 | orange |
+| Old pool key | 64 | Xiaomi | NOT_APPROVED | n/a | n/a |
+
+So T.A.K.R. 65 or 66 would clear Duck Detector's manufacturer mismatch; 67 (left active) cannot. Key `8 = orange` means every one of these was provisioned on an unlocked-bootloader device, which is visible to anyone who parses the chain. None of this changed the Play Integrity verdict: all three gave Basic only.
+
+### 2026-12-15 23:17 UTC: switched to T.A.K.R. 65 (OnePlus key), Duck Detector again
+
+Swapped the active keybox to **T.A.K.R. 65** (sha256 `1c716e82…`, matches the download; TrickyStore restarted). 65 was chosen over 66 because 66's provisioning info says device class TABLET.
+
+**Duck Detector** (fresh keys for uid 10170 at 18:17 local; scan 18:17:49, 36 s): 4 Danger, 4 Warning, 22 Ready.
+
+- **TEE:** the `RKP map[3]=Xiaomi` mismatch is **gone**. TEE is still Danger, now for a different reason: "StrongBox attestation chain had no intermediate certificate subject containing StrongBox". TrickyStore answers StrongBox key requests with the same TEE keybox (leaf subject `O=TEE`), so a StrongBox chain looks wrong. Fixing it would need a StrongBox keybox, which the public pools do not offer.
+- **Mount:** now 2 critical mount signals (was 1): the Android 17 `zygote_next` isolated-service path exposed root-managed mount records.
+- **SELinux** and **Zygisk:** unchanged.
+- Warnings: ADB enabled, Custom ROM (2 ROM signatures + 1 native symbol trace), Dangerous Apps (platform behaviour mismatch), System Properties (1 signal).
+
+**Play Integrity** (kblack, 23:19 UTC, timestamp 1797376729418): `[MEETS_BASIC_INTEGRITY]`, PLAY_RECOGNIZED, LICENSED. Unchanged.
+
+**Left running:** **T.A.K.R. 65**, leaf expires **2026-12-24 22:56 UTC**. T.A.K.R. 67 is still at `/data/local/tmp/kb_takr67.xml` for a quick swap back.
+
+### 2026-12-15 23:30 UTC: triage of the remaining Duck Detector findings (TAKR 65 state)
+
+Full report exported (`duck_detector_report_CPH2655_20261215_232327.txt`): 4 Danger, 4 Warning, 22 Ready. None is a safe quick fix — each needs a structural change. Environment facts that decide this: **the kernel has no susfs** (`ksu_susfs` absent, not in `/proc/version`; KernelSU-Next 3.4.2 / ksud uapi 5), and **TrickyStore runs `teeBroken=true`** (software keybox for every attestation, StrongBox included).
+
+**Danger (all structural):**
+- **Mount** — one real signal: Vector (`zygisk_vector`, JingMatrix Xposed framework) binds its own `dex2oat64` over `/apex/com.android.art/bin/dex2oat64` to inject hooks. The bind is `shared:43` in init's namespace, so its `root=/adb/modules/zygisk_vector/bin/dex2oat64` token shows even in the Android 17 zygote_next isolated view. Clearing it means removing Vector's dex2oat hook (loses Xposed) or hiding the mount with susfs (not in this kernel). KSU "umount modules" won't hide a global apex bind.
+- **SELinux** — the app reads KSU/Zygisk/Xposed contexts (`u:r:ksu:s0`, `ksu_file`, `xposed_data`, `adbroot`, `zygisk_file`) from live policy. These are compiled into the KernelSU kernel's sepolicy; only a different kernel removes them.
+- **TEE** — "StrongBox chain had no intermediate subject containing StrongBox". TrickyStore forges StrongBox from the TEE keybox (`O=TEE` leaf). Needs a StrongBox keybox, which the public pools don't carry.
+- **Zygisk** — system ptrace evidence; inherent to the ReZygisk/Vector ptrace injection method.
+
+**Warning:**
+- **ADB Runtime** and **System Properties** are both caused by the active USB-debugging connection (`init.svc.adbd running`, JDWP socket, `persist.sys.usb.config=adb` vs expected `mtp`). They clear when the phone is unplugged with USB debugging off — cannot be cleared while driving the phone over adb.
+- **Custom ROM** — reads world-readable LineageOS files (`/system/framework/org.lineageos.*`, `/product/overlay/*lineage_dodge*rro*`, `/system/addon.d`, sepolicy `.cil`) and 15 Lineage binder services. Files need susfs path-hiding; binder services can't be hidden at all.
+- **Dangerous Apps** — `getpriority` UID-visibility gap (13 UIDs with no visible package): the detectable side effect of HMA-OSS hiding apps. The hiding itself leaves the trace.
+
+**Bottom line:** the only lever that clears multiple findings (Mount + Custom ROM path hiding) is flashing a **susfs-patched KernelSU-Next kernel**; SELinux needs that kernel's policy too. TEE needs a StrongBox keybox. None affects the Play Integrity verdict, which is Basic regardless.
+
+### 2026-12-15 23:45 UTC: found a matching susfs kernel for dodge
+
+The local `kernelsu_next_patched_*.img` does **not** give susfs — it is a KernelSU-Next **LKM patch of init_boot** (ships `kernelsu.ko`, `KERNEL_SZ 0`, zero susfs strings). susfs is a kernel-source patch and must be compiled into the kernel in **boot.img**.
+
+A prebuilt match exists: **`hot-YUser/OP13_AOSP_KernelSU_SUSFS`** (GitHub). Built from `LineageOS/android_kernel_oneplus_sm8750` branch `lineage-24.0`, for OnePlus 13 dodge/sm8750, Android 17.
+- Exact version match: kernel **6.6.144-4k** (same as the device's `6.6.144-4k-g01ee97578159`), **KernelSU-Next** (pershoot `dev-susfs`), **SUSFS v2.4.0** (`simonpunk/susfs4ksu`, `gki-android15-6.6`).
+- KMI verified against `lineage-24.0-20261213-nightly-dodge` at 100% symbol coverage (PASS). Not tied to a specific nightly (`CONFIG_MODVERSIONS=y`, no `MODULE_SIG_FORCE`).
+- Ships an **AnyKernel3 zip**, not a boot.img — recommended install is recovery sideload, which replaces only the `boot` partition and leaves `init_boot` stock. A boot.img can be repacked from the zip's raw `Image` with magiskboot.
+- Matching asset (6.6.144 release `6.6.144-20261213-1743`): `AK3-OP13-lineage-24.0-6.6.144-KernelSU-Next_33764-SUSFS_v2.4.0.zip`. A newer 6.6.164 line also exists but would require the ROM to be on 6.6.164 first.
+
+**Flash outline (device-side, not done here):** back up current boot.img + init_boot; restore **stock init_boot** (the kernel will now provide KSU, so the LKM patch is removed); sideload the AK3 KSUN+susfs zip to `boot`; reboot; install the KSU-Next manager + `susfs4ksu-module`; then configure susfs to hide module mounts and LineageOS paths. Cautions: bootloop risk (keep the stock backup), a custom kernel can weaken hardware attestation (already teeBroken/Basic-only here, so no loss), and susfs addresses Mount + Custom ROM path-hiding, not the SELinux-context or StrongBox findings on its own.
+
+### 2026-12-15 (evening): flashed susfs kernel; manager-version fix; susfs not yet effective vs Duck
+
+**Goal:** add susfs to hide root from Duck Detector. Only Mount (and maybe Custom ROM) is susfs-addressable; TEE (StrongBox/keybox), Zygisk (ptrace) and SELinux(KSU contexts) are not. Play Integrity is Basic regardless.
+
+**Kernel source.** The local `kernelsu_next_patched_*.img` gives no susfs (it is a KSU-Next **LKM init_boot** patch: ships `kernelsu.ko`, `KERNEL_SZ 0`). susfs is a kernel patch and must be in **boot.img**. Used `hot-YUser/OP13_AOSP_KernelSU_SUSFS` release `6.6.144-20261213-1743`, asset `AK3-OP13-lineage-24.0-6.6.144-KernelSU-Next_33764-SUSFS_v2.4.0.zip` — built from the device's exact kernel commit `01ee97578159`, pershoot KSU-Next `dev-susfs`, SUSFS v2.4.0. (The user's own `~/GitHub/oneplus-dodge-kernel` build is the same fork/commit, unbooted/unverified — not used.)
+
+**Flash (slot _b).** Repacked stock `boot_b` with the AK3 `Image` via magiskboot (`boot_susfs.img`, sha `2784ec04…`). Reviewed by an Opus 5.5 pass: image correct, hand-repack == what AnyKernel3 does, flash boot + stock init_boot together, no vbmeta step (verity already off, `orange`). Flashed `boot_susfs.img` to `boot_b` and stock `init_boot_20261208.img` to `init_boot_b` in one fastboot session; rebooted. Booted fine (no bootloop). All PC artifacts + verified backups in `C:\Users\Yannis Lam\dodge-flash\` (`backup/boot_b-20261215.img` sha `6b0ffb59…`, `backup/init_boot_b-20261215.img` sha `9f147ed1…`).
+
+**Manager-version mismatch (the gotcha).** First boot: KSU granted root but **no modules mounted** (no Zygisk, no TEESimulator daemon, 160 vs 171 mounts). Cause, shown on the KSU-Next manager screen: kernel is **API 7** (`33764-7`) but the installed manager was **API 5** (`33355-5`) — banner *"manager version 5 is too low… upgrade to 7 or higher"*. Fix: installed matching manager `KernelSU_Next_v3.4.2-411-g27f6c02a_33766-release.apk` (API 7, from `KernelSU-Next/KernelSU-Next` CI artifact) over the old one, rebooted. Modules then mounted: zygiskd64, vectord, TEESimulator all up; manager + kernel both API 7; SuSFS v2.4.0 Supported; ReZygisk enabled.
+
+**Results after the fix.**
+- **Play Integrity: still Basic** (`MEETS_BASIC_INTEGRITY`, PLAY_RECOGNIZED, LICENSED) — flash did not break attestation.
+- **Duck Detector: 5 Danger / 3 Warning** — *worse* than the pre-flash 4/4:
+  - **SELinux improved** — the `ksu`/`ksu_file`/`xposed`/`zygisk` contexts are gone; only `u:r:adbroot:s0` + shell→su remain.
+  - **System Properties → Danger (new)** — "modified boot context": the custom boot's kernel version string (`6.6.144-4k`, `build-user@build-host`) is a cross-source drift vs the ROM. Needs susfs **uname/bootconfig spoofing**, not addressed yet.
+  - **Mount unchanged** — susfs is not configured to hide anything yet.
+  - TEE, Zygisk unchanged.
+
+**Why susfs doesn't yet help Mount.** KSU-Next per-app **`umount_modules` is already true** for Duck (uid 10170), but Duck's Mount probe spawns an **Android 17 zygote_next isolated process** that sees init's original namespace, bypassing per-app `try_umount`. The `zygisk_vector` `dex2oat64` bind (`shared:43`, `root=/adb/modules/zygisk_vector/bin/dex2oat64`) stays visible. Beating that needs susfs **`sus_mount`** (whole-uid, kernel-level), which needs the **`ksu_susfs` binary** — not present. `ksud susfs` only manages the guard LKM; the binary ships with the **susfs4ksu module** (`sidex15/susfs4ksu-module`). Its stable R28 (Jul 2026) predates susfs v2.4.0 and caps the zygote-iso-service umount at susfs ≤2.0.0, so a nightly build may be needed; config error at boot can bootloop. **Not installed — left as the open next step.**
+
+**PIF module.** KOWX712 PIF `v4.9-inject-s`: Spoof Build / Build(Play Store) / Props ON; Provider / Signature / Sdk OFF (correct for a software keybox). WebUI warns **"pif.prop is likely outdated, consider fetching"** — a Fetch would refresh the spoofed fingerprint (good upkeep) but does not fix the boot-context Danger.
+
+**Current device state:** running the susfs kernel (`6.6.144-4k`), KSU-Next API 7 (manager 33766 / kernel 33764), modules + Zygisk + TEESimulator up, Play Integrity Basic, TAKR 65 keybox. susfs supported but unconfigured. Rollback staged at `C:\Users\Yannis Lam\dodge-flash\backup\` (fastboot flash `boot_b` + `init_boot_b` from the two backups).
+
+### 2026-12-15 (evening, cont.): configured susfs mount-hiding; /proc/version spoof blocked by the kernel
+
+Resumed the parked susfs config. Used `ksu_susfs` (universal binary from `sidex15/susfs4ksu-module` R28, `tools/ksu_susfs_arm64`); it reports **susfs v2.4.0 (ABI: sys_reboot)**, matching the kernel.
+
+**Mount — fixed.** The only suspect mount is the `zygisk_vector` dex2oat bind (mountpoint `/apex/com.android.art/bin/dex2oat64`, source `/adb/modules/zygisk_vector/bin/dex2oat64`, `shared:43`). KSU-Next per-app `umount_modules` was already on for Duck (uid 10170) but Duck's Mount probe spawns an isolated zygote process that sees init's namespace, so the bind stayed visible. Fix: `ksu_susfs hide_sus_mnts_for_non_su_procs 1` — KSU-Next auto-tags its own module mounts, so this one toggle hides them from **all non-su processes** (isolated process included). Verified: a non-su `adb shell` went from seeing the dex2oat line to **0**, while root (`/proc/1/mountinfo`) still sees it. `add_sus_mount` was not needed and in fact returns `-ENOTSUPP` on this kernel (see below).
+
+Duck after: **Mount Danger → Info** ("Mount observation coverage is limited"), total **4 Danger / 3 Warning** (was 5/3 right after the flash, 4/4 pre-flash — best state yet). Memory / Native Root / SU / Sui also read Info now. Remaining Dangers: SELinux (`u:r:adbroot:s0` netlink socket), System Properties (boot-context), TEE (software keybox), Zygisk (ptrace).
+
+**Persisted.** `cp ksu_susfs /data/adb/ksu_susfs` + `/data/adb/post-fs-data.d/99-susfs-hide.sh` (runs `hide_sus_mnts_for_non_su_procs 1` each boot). **Reboot-verified**: after a full reboot the non-su shell still sees 0 dex2oat. Play Integrity unaffected (mount hiding doesn't touch attestation).
+
+**System Properties — not fixable on this kernel.** The "modified boot context" tell is in `/proc/version`: `Linux version 6.6.144-4k (build-user@build-host) … #1 SMP PREEMPT Sun Dec 13 … 2026` (generic build host, release missing the `-g01ee97578159` hash; stock, from the backup boot's kernel, is `6.6.144-4k-g01ee97578159 (root@696413c7ae87) …`).
+- `set_uname 6.6.144-4k-g01ee97578159 …` **only spoofs the `uname()` syscall, not `/proc/version`** on this build — and it then made `uname -r` disagree with `/proc/version` (a new cross-check inconsistency), so it was **reverted** (`set_uname default default`).
+- `add_open_redirect /proc/version <fake>` (the proper fix) returns **`-ENOTSUPP` ("not supported, enable it in kernel")**, same as `add_sus_mount`/`add_sus_path`. Despite `ksud susfs features` listing SUS_MOUNT / SUS_PATH / OPEN_REDIRECT, this pershoot/hot-YUser build only actually wires **`hide_sus_mnts_for_non_su_procs`** and **`set_uname`**. So `/proc/version` can't be spoofed here; System Properties stays Danger until a kernel is built with those susfs ioctls enabled (candidate follow-up: rebuild `~/GitHub/oneplus-dodge-kernel` with them, or file upstream).
+
+**Net device state:** susfs kernel + mount-hiding (persistent), KSU-Next API 7, Play Integrity Basic, TAKR 65 keybox, Duck 4 Danger / 3 Warning. Rollback still staged at `C:\Users\Yannis Lam\dodge-flash\backup\`.
