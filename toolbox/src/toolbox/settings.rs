@@ -32,6 +32,7 @@ impl Settings {
             "device": "dodge",
             "gapps": r"artifacts\mindthegapps\MindTheGapps-17.0.0-arm64-20261006_111038.zip",
             "foxZip": r"artifacts\orangefox\OrangeFox-R12.0_2-dodge.zip",
+            "susfsBoot": "",
             "kmi": "android15-6.6",
             "dryRun": "false",
         });

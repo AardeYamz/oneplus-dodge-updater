@@ -16,12 +16,21 @@ const STEPS = [
   { id: 'pullAndFlashKsu', title: 'Pull, check and flash the patched init_boot', desc: 'Checks vermagic matches the KMI before flashing.', tap: 'In KernelSU-Next: Install → Select and patch a file → the pushed init_boot. Set the KMI manually (android15-6.6); the auto pick is wrong.', confirm: 'Patched with the right KMI? Flash it to init_boot?' },
 ];
 
+// SUSFS flow (advanced, separate from autorun). Mirrors docs/susfs-flash-guide.md: back up boot, flash a verified SUSFS boot.img, check it, roll back.
+const SUSFS_STEPS = [
+  { id: 'backupBoot', title: 'Back up boot', desc: 'Pulls the live boot + init_boot partitions (needs root) to artifacts\\susfs\\backup\\. Do this before flashing SUSFS.' },
+  { id: 'flashSusfs', title: 'Flash SUSFS boot', desc: 'Verifies the SUSFS boot.img (susfs marker + KMI), then flashes it to the active boot slot and restores this build\'s stock init_boot. Needs a backup, the picked build, and the SUSFS boot.img set in Settings.', confirm: 'Reboot to the bootloader and flash the SUSFS boot.img (plus stock init_boot)?' },
+  { id: 'susfsCheck', title: 'Check SUSFS', desc: 'Reports susfs state, kernel, the KSU-Next manager version and whether modules are mounted. Warns if susfs is gone after an OTA, or the manager app is older than the kernel\'s API.' },
+  { id: 'rollbackSusfs', title: 'Roll back to backup', desc: 'Restores the boot + init_boot saved by "Back up boot".', confirm: 'Reboot to the bootloader and restore the backed-up boot + init_boot?' },
+];
+
 const SETTINGS = [
   ['dataRoot', 'Data folder (holds artifacts\\ and platform-tools\\)', true],
   ['root', 'App folder (holds scripts\\)', true],
   ['platformTools', 'platform-tools folder (adb.exe / fastboot.exe)', true],
   ['gapps', 'MindTheGapps zip', false],
   ['foxZip', 'OrangeFox zip', false],
+  ['susfsBoot', 'SUSFS boot.img (KernelSU-Next + SUSFS kernel for this build)', false],
   ['device', 'Device codename', null],
   ['kmi', 'KernelSU KMI', null],
   ['dryRun', 'Dry run: print adb/fastboot commands instead of running them', null],
@@ -116,6 +125,35 @@ function renderSteps() {
     runners.push({ s, li, run });
     $('steps').append(li);
   }
+}
+
+// SUSFS steps render like the main list but stay out of `runners`, so Autorun never touches the kernel swap.
+function renderSusfs() {
+  for (const s of SUSFS_STEPS) {
+    const li = document.createElement('li');
+    li.className = 'step';
+    li.innerHTML = `<h3><span></span><button class="primary">Run</button></h3><p></p>`;
+    li.querySelector('span').textContent = s.title;
+    li.querySelector('p').textContent = s.desc;
+    const result = document.createElement('div');
+    result.className = 'result';
+    result.setAttribute('role', 'status');
+    li.append(result);
+    li.querySelector('button').onclick = async () => {
+      if (s.confirm && !(await ask(s.title, s.confirm))) return;
+      const r = await call(s.id, {}, li);
+      if (!r) return;
+      result.textContent = r.ok ? (typeof r.result === 'string' ? r.result : describeSusfs(r.result)) : '✖ ' + r.error;
+    };
+    $('susfsSteps').append(li);
+  }
+}
+
+function describeSusfs(r) {
+  const susfs = r.susfs.supported ? 'active' + (r.susfs.version ? ' ' + r.susfs.version : '') : 'NOT active';
+  const parts = [`Kernel ${r.kernel}.`, `SUSFS ${susfs}.`, `Manager ${r.manager ?? 'not found'}.`, `Modules ${r.modules.mounted}/${r.modules.installed} mounted.`];
+  if (r.warnings.length) parts.push('\n⚠ ' + r.warnings.join('\n⚠ '));
+  return parts.join(' ');
 }
 
 function buildPicker() {
@@ -329,6 +367,7 @@ $('pruneCheck').onclick = pruneCheck;
 $('pruneDelete').onclick = pruneDelete;
 
 renderSteps();
+renderSusfs();
 STEPS.forEach((s, i) => $('from').append(new Option(`${i + 1}. ${s.title}`, i)));
 renderSettings();
 refresh();
