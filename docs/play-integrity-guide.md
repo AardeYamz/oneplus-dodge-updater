@@ -12,7 +12,7 @@ Passes MEETS_BASIC_INTEGRITY. Reliable until the keybox expires (see the warning
 
 > **Measure with the standard API.** Read the Device Integrity row of a standard-API checker (kblack "Play Integrity Check", `{}` Json view). Do not judge the device with SPIC: it uses the deprecated classic API and gave false negatives here.
 
-> ⚠️ **A keybox expires.** Check the leaf date of `keybox.xml` before you rely on it. The pool keybox used here expires **2026-12-16 06:14 UTC**, and AlwaysStrong's auto-fetch (`https://evoker.qzz.io/key`) still returned that same key on 2026-12-15. Restoring AlwaysStrong does **not** renew it. After the leaf date the device drops to `deviceIntegrity: {}`, Basic included. See [the log](play-integrity-troubleshooting-log.md) for the current candidates (T.A.K.R. entries 66 and 65) and the install steps.
+> ⚠️ **A keybox expires.** Check the leaf date of `keybox.xml` before you rely on it. The pool keybox used here expires **2026-12-16 06:14 UTC**, and AlwaysStrong's auto-fetch (`https://evoker.qzz.io/key`) still returned that same key on 2026-12-15. Restoring AlwaysStrong does **not** renew it. After the leaf date the device drops to `deviceIntegrity: {}`, Basic included. This device moved to **T.A.K.R. 65** on 2026-12-15 23:17 UTC; its leaf expires **2026-12-24 22:56 UTC**. See [the log](play-integrity-troubleshooting-log.md) for the keybox audit, the tested entries (65, 66 and 67) and the install steps.
 
 ### Prerequisites — Download These Files
 
@@ -114,7 +114,7 @@ adb reboot
 Open a standard-API checker (kblack "Play Integrity Check") and run the check. Read the **Device Integrity row**, or its `{}` Json view (`deviceRecognitionVerdict` plus a fresh `timestampMillis`). Expected results:
 
 - **MEETS_BASIC_INTEGRITY**: PASS
-- **MEETS_DEVICE_INTEGRITY**: FAIL (expected: the shared pool keybox is not honoured for Device)
+- **MEETS_DEVICE_INTEGRITY**: FAIL (expected: a shared public keybox is not honoured for Device)
 - **MEETS_STRONG_INTEGRITY**: FAIL (expected)
 
 SPIC can show `NO_INTEGRITY` here. That is its classic-API false negative, not the device.
@@ -275,7 +275,7 @@ Install these only if you have a specific app that fails despite Stacks 1 or 2 p
 ## Troubleshooting
 
 **Basic was passing and stopped, with no module change:**
-The keybox leaf expired. Read its `notAfter` date first; the pool keybox here expires 2026-12-16 06:14 UTC. Replace `keybox.xml` and TrickyStore-OSS reloads it live. See [the log](play-integrity-troubleshooting-log.md).
+The keybox leaf expired. Read its `notAfter` date first; the pool keybox here expires 2026-12-16 06:14 UTC, and T.A.K.R. 65 (now installed) expires 2026-12-24 22:56 UTC. Replace `keybox.xml` and TrickyStore-OSS reloads it live. See [the log](play-integrity-troubleshooting-log.md).
 
 **Basic integrity fails after setup:**
 Disable NeoZygisk in KernelSU Next manager → reboot → re-enable it → reboot again. This is a documented fix for KernelSU Next.

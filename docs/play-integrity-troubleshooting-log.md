@@ -8,12 +8,12 @@
 
 > ⚠️ **Read this log bottom-up.** The newest findings are at the bottom, and the sections that later turned out wrong are marked **SUPERSEDED** where they stand. The setup guide is [play-integrity-guide.md](play-integrity-guide.md). Most "FAIL" readings in the first half of this log were **SPIC false-negatives** (deprecated classic API + 429 throttling). Do NOT trust them.
 
-> ⚠️ **The keybox dies on 2026-12-16 06:14 UTC.** The active pool keybox (serial `90e5560dc356e8d28f3db490f1ae1f3a`) expires then. Re-checked on **2026-12-15 at 23:20 UTC**: `https://evoker.qzz.io/key` still serves that **same** key, still not on Google's CRL, and the leaf date has not moved. So **restoring AlwaysStrong does not renew it** — its hourly auto-fetch returns the same key. After 06:14 UTC on 16 Dec, expect `deviceIntegrity: {}` (Basic included) until a new `keybox.xml` is in place; TrickyStore-OSS reloads it live. See the keybox replacement audit at the bottom of this log for the pool results, the new T.A.K.R. candidates (entries 66 and 65) and the backup, install and revert commands.
+> ⚠️ **The pool keybox dies on 2026-12-16 06:14 UTC. It is no longer in use.** The active keybox is now **T.A.K.R. 65** (leaf serial `9b7c9a4fee3498ea378e191481d13ba0`), installed on 2026-12-15 at 23:17 UTC. Its leaf expires **2026-12-24 22:56 UTC**. Re-checked on **2026-12-16 at 02:29 UTC**: `https://evoker.qzz.io/key` still serves the same pool key (`90e5560dc356e8d28f3db490f1ae1f3a`, expires 06:14:28 UTC) and it is not on Google's CRL. So **restoring AlwaysStrong does not renew it** — its hourly auto-fetch returns the same key. The T.A.K.R. list still has 67 entries; entries 65, 66 and 67 are unchanged. All three gave Basic only when tested. **Next expiry: 2026-12-24 22:56 UTC** — install a newer keybox before then. See the keybox replacement audit and the keybox swap updates below.
 
-- **MEETS_BASIC_INTEGRITY**: ✅ **PASS** — verified via **kblack "Play Integrity Check"** (`com.kblack.demo_play_integrity_api`, current STANDARD Integrity API) Device Integrity row, fresh check 13:02.
+- **MEETS_BASIC_INTEGRITY**: ✅ **PASS** — verified via **kblack "Play Integrity Check"** (`com.kblack.demo_play_integrity_api`, current STANDARD Integrity API) Device Integrity row, fresh check 13:02. Re-checked at **23:19 UTC** with the T.A.K.R. 65 keybox: still PASS.
 - **MEETS_DEVICE_INTEGRITY**: FAIL — **server-side**. Keybox is valid + unrevoked (full chain checked vs Google CRL) and the local attestation stack works; Google **soft-bans the shared `@keyboxstrong` pool keybox** for Device. Fix = a **PRIVATE, unrevoked keybox**; module choice is irrelevant.
 - **MEETS_STRONG_INTEGRITY**: FAIL — same keybox-provenance reason (+ needs genuine hardware TEE).
-- **Current config (2026-12-15):** ReZygisk + Treat Wheel + TrickyStore-OSS v3.1.0 (+ KOWX712 Addon v4.4) + PlayIntegrityFork (Pixel 7) + VBMeta Disguiser + Vector + HMA-OSS + Encore, with the pool keybox. An earlier state in this doc ran AlwaysStrong v1.0.5; both give Basic and nothing more.
+- **Current config (2026-12-16):** susfs kernel (hot-YUser 6.6.144, SUSFS v2.4.0) with KernelSU-Next API 7 and persistent mount hiding; the Play Integrity stack runs the **T.A.K.R. 65** keybox since 2026-12-15 23:17 UTC (it replaced the pool keybox). Earlier states in this doc ran AlwaysStrong v1.0.5 and the pool keybox; every state here gives Basic and nothing more.
 - **⚠️ How to measure:** use **kblack's Device Integrity ROW** (standard API), NOT SPIC (deprecated classic API → false negatives) and NOT kblack's composite "score" (App+Licensing pass regardless of root, so ~60 ≠ Basic).
 - **The old "regression 60→0" was a MISREAD:** the 60 is kblack's composite; Basic was passing on the standard API throughout. Root-hiding / SUSFS / kernel flash were **never needed for Basic** (su-visibility was a red herring).
 
@@ -757,24 +757,24 @@ TrickyStore-autofetch is **safe and works mechanically**, but its public sources
 
 ## UPDATE — 2026-12-15 — keybox replacement audit (vetted pools and T.A.K.R. entries 65–67)
 
-The pool keybox expires **2026-12-16 06:14 UTC**. This audit re-checked the four vetted keybox sources without changing the device, first on 2026-12-15 and again at **23:20 UTC** the same day. Only the public certificate chains were read from each `keybox.xml`. Each chain was checked against Google's live attestation CRL (`https://android.googleapis.com/attestation/status`) and parsed with `openssl`.
+The pool keybox expires **2026-12-16 06:14 UTC**. This audit re-checked the four vetted keybox sources, first on 2026-12-15 and again at **23:20 UTC** the same day. Only the public certificate chains were read from each `keybox.xml`. Each chain was checked against Google's live attestation CRL (`https://android.googleapis.com/attestation/status`) and parsed with `openssl`. Re-checked again at **2026-12-16 02:29 UTC**: the pool URL still serves the same key (`90e5560dc356e8d28f3db490f1ae1f3a`, expires 06:14:28 UTC), yurikey is still expired, and ddex still has the corrupt Droid CA2. The T.A.K.R. list still has 67 entries and entries 65, 66 and 67 are unchanged. **Later on 2026-12-15 the user downloaded and tested entries 65, 66 and 67 on the device: all three gave Basic only, and T.A.K.R. 65 is now installed. See the "Keybox swap" update below.**
 
 ### Audit results
 
 | Source | Leaf serial | Leaf notAfter (UTC) | On CRL? | Result |
 |---|---|---|---|---|
-| Pool, active (`https://evoker.qzz.io/key`) | `90e5560dc356e8d28f3db490f1ae1f3a` | 2026-12-16 06:14 | No | 4 certs parse; ECDSA; gives Basic. This is the same key as T.A.K.R. entry 57. |
+| Pool (`https://evoker.qzz.io/key`) | `90e5560dc356e8d28f3db490f1ae1f3a` | 2026-12-16 06:14 | No | 4 certs parse; ECDSA; gives Basic; replaced on the device by T.A.K.R. 65. This is the same key as T.A.K.R. entry 57. |
 | yurikey (`Yurii0307/yurikey`) | `bb0d83fa2a47a1ae54c8c359778aaf35` | **expired 2026-12-01 02:19** | No | **Unusable.** The leaf expired on 2026-12-01. |
 | ddex (`dare-devil-ex/keyboxxBot`) | `ea0a689e1367a23ff52e382c4950352d` | 2026-12-26 08:19 | No | **Harmful.** Still has a corrupt Droid CA2 certificate. The file changed since the first audit (old leaf `790431c7…`, expiry 2026-12-21). |
-| T.A.K.R. entry 66 (`https://keybox.kowx712.cc`) | not checked yet | 2026-12-26 08:19:10 (API) | not checked yet | **Best candidate (new 2026-12-15).** OnePlus RKP, `APPROVED`, `certs_issued 1`. |
-| T.A.K.R. entry 65 (`https://keybox.kowx712.cc`) | not checked yet | 2026-12-24 22:56:57 (API) | not checked yet | Candidate. OnePlus RKP, `NOT_APPROVED`, `certs_issued 64`. |
-| T.A.K.R. entry 67 (`https://keybox.kowx712.cc`) | not checked yet | 2026-12-27 06:38:31 (API) | not checked yet | Candidate. Xiaomi RKP, `NOT_APPROVED`, `certs_issued 64`. |
+| T.A.K.R. entry 66 (`https://keybox.kowx712.cc`) | `ea0a689e1367a23ff52e382c4950352d` (checked on the PC) | 2026-12-26 08:19:10 | No | OnePlus RKP, `APPROVED`, `certs_issued 1`, device class TABLET. Tested: **Basic only**. Not installed. |
+| T.A.K.R. entry 65 (`https://keybox.kowx712.cc`) | `9b7c9a4fee3498ea378e191481d13ba0` (checked on the PC) | 2026-12-24 22:56:57 | No | OnePlus RKP, `NOT_APPROVED`, `certs_issued 64`. Tested: **Basic only**. **Installed on 2026-12-15 23:17 UTC.** |
+| T.A.K.R. entry 67 (`https://keybox.kowx712.cc`) | `4773c678fec6dbd1c1adf0daf5498190` (checked on the PC) | 2026-12-27 06:38:31 | No | Xiaomi RKP, `NOT_APPROVED`, `certs_issued 64`. Tested: **Basic only**. Not installed. |
 
-**ddex:** the file changed since the first audit. It now serves leaf `ea0a689e1367a23ff52e382c4950352d` (notAfter 2026-12-26 08:19:10 UTC, the same expiry second as T.A.K.R. entry 66), not the old leaf `790431c7…`. Its Droid CA2 certificate is still corrupt: the DER header declares 612 bytes of content (616 bytes in total), but the certificate is 621 bytes long. `openssl asn1parse` stops with `ASN1_get_object:too long`. The empty-verdict test above ran on the old ddex leaf; the new file has the same broken CA2, so do not install it. Download a candidate from T.A.K.R. itself, not from ddex.
+**ddex:** the file changed since the first audit. It now serves leaf `ea0a689e1367a23ff52e382c4950352d` (notAfter 2026-12-26 08:19:10 UTC, the same expiry second as T.A.K.R. entry 66), not the old leaf `790431c7…`. Its Droid CA2 certificate is still corrupt: the DER header declares 612 bytes of content (616 bytes in total), but the certificate is 621 bytes long. `openssl asn1parse` stops with `ASN1_get_object:too long`. The new ddex leaf has the same serial and expiry as T.A.K.R. entry 66, so the ddex file is a copy of entry 66 with a broken CA2. The empty-verdict test above ran on the old ddex leaf; the new file has the same broken CA2, so do not install it. Download a candidate from T.A.K.R. itself, not from ddex.
 
 **Pool key = T.A.K.R. entry 57.** The active pool key and T.A.K.R. entry 57 have the same serial, the same expiry, a Xiaomi RKP chain, `NOT_APPROVED`, and `certs_issued 64`. The pool key is a copy of that entry, so another pool fetch cannot replace it.
 
-**T.A.K.R. pool (re-checked 2026-12-15 23:20 UTC):** the list has 67 entries. Entries 66 and 67 are new; entry 65 is still there and unchanged. All three are **not downloaded or certified yet**. The download endpoint needs a Cloudflare Turnstile token (`{"error":"token not found"}` on `/download/65`). Do not bypass the captcha. Download the file in a browser, then check its leaf serial, `notAfter` and CRL status before you install it.
+**T.A.K.R. pool (re-checked 2026-12-16 02:29 UTC):** the list has 67 entries. Entries 66 and 67 are new; entry 65 is unchanged. The download endpoint needs a Cloudflare Turnstile token (`{"error":"token not found"}` on `/download/65`). Do not bypass the captcha. The user downloaded entries 65, 66 and 67 in a browser and checked them on the PC: all three chains have 4 certs, verify to Key Attestation CA1, and are not on the CRL. All three gave **Basic only** on the device.
 
 **T.A.K.R. entry 66 (new, best candidate):** OnePlus RKP provenance, matching this OnePlus 13. The API reports:
 
@@ -800,7 +800,7 @@ The pool keybox expires **2026-12-16 06:14 UTC**. This audit re-checked the four
 - security patch 20260501, `vb_state` orange
 - `certs_issued 64`
 
-Try **entry 66 first**, then entry 65. Entry 67 has the latest expiry, but its Xiaomi provenance matches the pool key that Google already refuses for Device.
+**Outcome: entry 65 was installed** on 2026-12-15 23:17 UTC. It has OnePlus RKP provenance and does not carry entry 66's TABLET device class. Entry 67 has the latest expiry, but its Xiaomi provenance matches the pool key that Google already refuses for Device.
 
 ### Check for an automatic keybox overwrite
 
@@ -823,11 +823,11 @@ adb shell su -c "chmod 600 /data/local/tmp/keybox-pool-20261215.xml"
 
 Install the replacement. TrickyStore-OSS reloads `keybox.xml` live ("Successfully updated 1 keyboxes"), so no reboot is needed:
 
-(`keybox-66.xml` below is the file you downloaded from T.A.K.R. entry 66. If you use entry 65 instead, use that file name.)
+(`keybox-takr65.xml` below is the file you downloaded from T.A.K.R. entry 65. For another entry, use that file name.)
 
 ```bash
-adb push keybox-66.xml /data/local/tmp/keybox-66.xml
-adb shell su -c "cp /data/local/tmp/keybox-66.xml /data/adb/tricky_store/keybox.xml"
+adb push keybox-takr65.xml /data/local/tmp/keybox-takr65.xml
+adb shell su -c "cp /data/local/tmp/keybox-takr65.xml /data/adb/tricky_store/keybox.xml"
 adb shell su -c "chmod 600 /data/adb/tricky_store/keybox.xml"
 adb shell su -c "sh /data/adb/modules/playintegrityfix/killpi.sh"
 ```
@@ -842,7 +842,7 @@ adb shell su -c "chmod 600 /data/adb/tricky_store/keybox.xml"
 adb shell su -c "sh /data/adb/modules/playintegrityfix/killpi.sh"
 ```
 
-**Expectation:** a public pool keybox has not passed Device here. Entry 66 has OnePlus provenance and `APPROVED` RKP, but it is still a public file and not tested here. Entry 65 is shared (`certs_issued 64`). Test whichever you download with one kblack check. If it gives only Basic, it still replaces the expiring pool key. Device and Strong still need a private keybox.
+**Result (tested on 2026-12-15):** entries 65, 66 and 67 all gave Basic only. Entry 65 is installed and expires 2026-12-24 22:56 UTC. Device and Strong still need a private keybox.
 
 ---
 
