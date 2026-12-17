@@ -11,16 +11,17 @@ const STEPS = [
   { id: 'sideloadRom', title: 'Sideload LineageOS', desc: 'Stopping near 47% with "Total xfer: 1.00x" is normal.', tap: 'On the phone: Apply update → Apply from ADB.' },
   { id: 'sideloadGapps', title: 'Switch slot, sideload MindTheGapps', desc: 'Do not reboot to system before this.', tap: 'On the phone: Advanced → Reboot to recovery, then Apply update → Apply from ADB. Make sure the slot switch really happened: a "sideload" state can be the old session.', confirm: 'Did the phone reboot to recovery (slot switch) and is it on Apply from ADB again?' },
   { id: 'waitBoot', title: 'First boot', desc: 'Waits for sys.boot_completed. The first boot can take several minutes.', tap: 'On the phone: Reboot system now.' },
-  { id: 'flashFox', title: 'Flash OrangeFox (last)', desc: 'Replaces LineageOS Recovery with OrangeFox. Keeps data.', confirm: 'Reboot to the bootloader and flash OrangeFox recovery?' },
+  { id: 'flashFox', title: 'Flash OrangeFox', desc: 'Replaces LineageOS Recovery with OrangeFox. Keeps data.', confirm: 'Reboot to the bootloader and flash OrangeFox recovery?' },
   { id: 'pushInitBoot', title: 'Push init_boot for KernelSU-Next', desc: 'Copies the new build\'s init_boot.img to /sdcard/Download.', pause: 'The phone is still doing its first boot after OrangeFox. Wait for it to finish, then unlock it: storage stays unavailable while it is locked and the push fails.' },
   { id: 'pullAndFlashKsu', title: 'Pull, check and flash the patched init_boot', desc: 'Checks vermagic matches the KMI before flashing.', tap: 'In KernelSU-Next: Install → Select and patch a file → the pushed init_boot. Set the KMI manually (android15-6.6); the auto pick is wrong.', confirm: 'Patched with the right KMI? Flash it to init_boot?' },
+  { id: 'backupBoot', title: 'Back up boot', desc: 'Pulls the live boot + init_boot partitions (needs root) to artifacts\\susfs\\backup\\. Keeps the existing backup if the phone already runs a SUSFS kernel.', pause: 'Root is needed from here on: unlock the phone and, in KernelSU-Next, allow superuser for Shell.' },
+  { id: 'buildSusfs', title: 'Build SUSFS boot.img', desc: 'Downloads the KernelSU-Next + SUSFS kernel built for the running kernel commit (hot-YUser/OP13_AOSP_KernelSU_SUSFS), checks its SHA-256, repacks it into the backed-up boot with magiskboot (needs root) and sets it in Settings. Flashes nothing.' },
+  { id: 'flashSusfs', title: 'Flash SUSFS boot', desc: 'Verifies the SUSFS boot.img (susfs marker + KMI), then flashes it to the active boot slot and restores this build\'s stock init_boot. Re-run after every update, which overwrites boot.', confirm: 'Reboot to the bootloader and flash the SUSFS boot.img (plus stock init_boot)?' },
+  { id: 'susfsCheck', title: 'Check SUSFS', desc: 'Reports susfs state, kernel, the KSU-Next manager version and whether modules are mounted. Warns if susfs is gone after an OTA, or the manager app is older than the kernel\'s API.' },
 ];
 
-// SUSFS flow (advanced, separate from autorun). Mirrors docs/susfs-flash-guide.md: back up boot, flash a verified SUSFS boot.img, check it, roll back.
-const SUSFS_STEPS = [
-  { id: 'backupBoot', title: 'Back up boot', desc: 'Pulls the live boot + init_boot partitions (needs root) to artifacts\\susfs\\backup\\. Do this before flashing SUSFS.' },
-  { id: 'flashSusfs', title: 'Flash SUSFS boot', desc: 'Verifies the SUSFS boot.img (susfs marker + KMI), then flashes it to the active boot slot and restores this build\'s stock init_boot. Needs a backup, the picked build, and the SUSFS boot.img set in Settings.', confirm: 'Reboot to the bootloader and flash the SUSFS boot.img (plus stock init_boot)?' },
-  { id: 'susfsCheck', title: 'Check SUSFS', desc: 'Reports susfs state, kernel, the KSU-Next manager version and whether modules are mounted. Warns if susfs is gone after an OTA, or the manager app is older than the kernel\'s API.' },
+// Advanced: undo the SUSFS kernel swap. Not part of the main flow or Autorun.
+const ADVANCED_STEPS = [
   { id: 'rollbackSusfs', title: 'Roll back to backup', desc: 'Restores the boot + init_boot saved by "Back up boot".', confirm: 'Reboot to the bootloader and restore the backed-up boot + init_boot?' },
 ];
 
@@ -74,6 +75,30 @@ function log({ text, kind }) {
   $('log').scrollTop = $('log').scrollHeight;
 }
 
+// For the page's own lines; the Rust side stamps its lines the same way.
+function note(text, kind) {
+  log({ text: `[${new Date().toTimeString().slice(0, 8)}] ${text}`, kind });
+}
+
+// The header timer: one step, or a whole autorun including the time its prompts wait. Returns the function that stops it.
+let autorunning = false;
+function startTimer() {
+  const started = Date.now();
+  const show = () => {
+    const s = Math.floor((Date.now() - started) / 1000);
+    const text = [s >= 3600 && Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].filter((n) => n !== false).map((n) => String(n).padStart(2, '0')).join(':');
+    $('timer').textContent = '⏱ ' + text;
+    return text;
+  };
+  $('timer').hidden = false;
+  show();
+  const id = setInterval(show, 500);
+  return () => {
+    clearInterval(id);
+    return show();
+  };
+}
+
 function setBusy(on) {
   busy = on;
   document.querySelectorAll('button:not(#cancel):not(#clear):not([data-yl-theme-toggle])').forEach((b) => (b.disabled = on));
@@ -85,7 +110,9 @@ async function call(name, args, li) {
   setBusy(true);
   li?.classList.remove('done', 'failed');
   li?.classList.add('active');
+  const stop = autorunning ? null : startTimer();
   const r = await tb.step(name, args);
+  stop?.();
   li?.classList.remove('active');
   li?.classList.add(r.ok ? 'done' : 'failed');
   setBusy(false);
@@ -117,8 +144,8 @@ function renderSteps() {
       const r = await call(s.id, s.picker ? pickedBuild() : {}, li);
       if (!r) return false;
       if (!r.ok) { result.textContent = '✖ ' + r.error; return false; }
-      result.textContent = typeof r.result === 'string' ? r.result : describeBuild(r.result);
-      if (s.id === 'pickBuild') log({ text: result.textContent, kind: r.result.majorChange ? 'err' : 'ok' });
+      result.textContent = typeof r.result === 'string' ? r.result : s.id === 'susfsCheck' ? describeSusfs(r.result) : describeBuild(r.result);
+      if (s.id === 'pickBuild') note(result.textContent, r.result.majorChange ? 'err' : 'ok');
       return true;
     };
     li.querySelector('button').onclick = () => run();
@@ -127,9 +154,9 @@ function renderSteps() {
   }
 }
 
-// SUSFS steps render like the main list but stay out of `runners`, so Autorun never touches the kernel swap.
-function renderSusfs() {
-  for (const s of SUSFS_STEPS) {
+// Advanced steps render like the main list but stay out of `runners`, so Autorun never runs them.
+function renderAdvanced() {
+  for (const s of ADVANCED_STEPS) {
     const li = document.createElement('li');
     li.className = 'step';
     li.innerHTML = `<h3><span></span><button class="primary">Run</button></h3><p></p>`;
@@ -143,9 +170,9 @@ function renderSusfs() {
       if (s.confirm && !(await ask(s.title, s.confirm))) return;
       const r = await call(s.id, {}, li);
       if (!r) return;
-      result.textContent = r.ok ? (typeof r.result === 'string' ? r.result : describeSusfs(r.result)) : '✖ ' + r.error;
+      result.textContent = r.ok ? r.result : '✖ ' + r.error;
     };
-    $('susfsSteps').append(li);
+    $('advancedSteps').append(li);
   }
 }
 
@@ -198,27 +225,34 @@ async function loadBuilds() {
 
 // Chains the steps from the chosen one. Phone taps and every `confirm` prompt (reboot, flash, slot switch) are asked at each step, autorun or not; Cancel in a prompt, a failed step or the Cancel button stops the run.
 async function autorun() {
-  if (busy) return;
+  if (busy || autorunning) return;
   const from = Number($('from').value);
   const todo = runners.slice(from);
   const flashes = todo.filter((r) => r.s.confirm).map((r) => '• ' + r.s.title).join('\n');
   if (!(await ask('Autorun', `Run ${todo.length} steps from "${todo[0].s.title}" to the end?\n\nThis reboots the phone and flashes:\n${flashes}\n\nYou'll be asked to confirm the phone taps and each flash or slot-switch question before its step.`, { ok: 'Start' }))) return;
-  log({ text: '--- Autorun started ---', kind: 'info' });
-  for (const { s, li, run } of todo) {
-    if (s.tap && !(await ask(s.title, `📱 ${s.tap}\n\nOK when the phone is ready, Cancel to stop the autorun.`))) {
-      log({ text: `Autorun stopped before "${s.title}".`, kind: 'err' });
-      return;
+  note('--- Autorun started ---', 'info');
+  const stop = startTimer();
+  autorunning = true;
+  try {
+    for (const { s, li, run } of todo) {
+      if (s.tap && !(await ask(s.title, `📱 ${s.tap}\n\nOK when the phone is ready, Cancel to stop the autorun.`))) {
+        note(`Autorun stopped before "${s.title}" after ${stop()}.`, 'err');
+        return;
+      }
+      if (s.pause && !(await ask(s.title, `⏸ ${s.pause}\n\nOK to continue, Cancel to stop the autorun.`))) {
+        note(`Autorun stopped before "${s.title}" after ${stop()}.`, 'err');
+        return;
+      }
+      if (!(await run())) {
+        note(`Autorun stopped at "${s.title}" after ${stop()}.`, 'err');
+        return;
+      }
     }
-    if (s.pause && !(await ask(s.title, `⏸ ${s.pause}\n\nOK to continue, Cancel to stop the autorun.`))) {
-      log({ text: `Autorun stopped before "${s.title}".`, kind: 'err' });
-      return;
-    }
-    if (!(await run())) {
-      log({ text: `Autorun stopped at "${s.title}".`, kind: 'err' });
-      return;
-    }
+    note(`--- Autorun finished in ${stop()} ---`, 'ok');
+  } finally {
+    autorunning = false;
+    stop();
   }
-  log({ text: '--- Autorun finished ---', kind: 'ok' });
 }
 
 function describeBuild(b) {
@@ -313,7 +347,7 @@ $('latest').onclick = async () => {
     $('build').value = '';
     loadBuilds();
   }
-  if (r?.ok) log({ text: describeBuild(r.result), kind: r.result.majorChange ? 'err' : 'ok' });
+  if (r?.ok) note(describeBuild(r.result), r.result.majorChange ? 'err' : 'ok');
 };
 $('cancel').onclick = () => tb.cancel();
 $('clear').onclick = () => ($('log').textContent = '');
@@ -367,7 +401,7 @@ $('pruneCheck').onclick = pruneCheck;
 $('pruneDelete').onclick = pruneDelete;
 
 renderSteps();
-renderSusfs();
+renderAdvanced();
 STEPS.forEach((s, i) => $('from').append(new Option(`${i + 1}. ${s.title}`, i)));
 renderSettings();
 refresh();

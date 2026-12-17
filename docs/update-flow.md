@@ -44,7 +44,7 @@ flowchart LR
 | 1. Lineage recovery + ROM | Flashes LineageOS Recovery, then sideloads the ROM (tap **Apply from ADB** first). |
 | 2. Switch slot + GApps | Reboots to recovery to land on the new slot, then sideloads MindTheGapps. |
 | 3. First boot | Reboots to system once and waits for boot to complete. |
-| 4. OrangeFox | Flashes the OrangeFox recovery (last, since the ROM zip can overwrite the recovery). |
+| 4. OrangeFox | Flashes the OrangeFox recovery (after the ROM, since the ROM zip can overwrite the recovery). |
 | 5. Patch init_boot | Pushes the new `init_boot.img`; you patch it in KernelSU-Next with KMI `android15-6.6`; the script pulls it and checks `vermagic=` is 6.6.x. |
 | Flash and reboot | Flashes the patched `init_boot`, reboots, and you confirm the manager says **Working**. |
 
@@ -57,9 +57,9 @@ A Windows app that runs the same sequence one button at a time, with a live log.
 1. Open **Settings** and check the platform-tools folder. The header shows the adb version and warns if it is the known-bad 1.0.39. Set the app folder there if the exe is not in the repo root. Saved settings (`%APPDATA%\Dodge Toolbox\settings.json`) win over `.env`.
 2. Click **Refresh** to see the phone's state (`device`, `sideload`, `fastboot`...), build, kernel and slot.
 3. In **Pick the build**, choose the newest nightly, another one from the dropdown, or **Choose file…** for a ROM zip you already downloaded, then click **Run**. A chosen file must keep its original name and be a nightly the API still lists; it is checked against the published SHA-256 in **Download and verify** and never removed.
-4. Run the steps top to bottom, or use **Autorun all steps** from any step. Yellow boxes say what to tap on the phone *before* clicking Run. Steps that reboot or flash ask first, including in autorun. Unlike the script, the Toolbox does not stop when the phone is already on the picked build; it says so in the log.
+4. Run the steps top to bottom, or use **Autorun all steps** from any step. Yellow boxes say what to tap on the phone *before* clicking Run. Steps that reboot or flash ask first, including in autorun. The flow ends by swapping in a KernelSU-Next + SUSFS kernel (see susfs-flash-guide.md); if none is released for the new kernel yet, it stops at **Build SUSFS boot.img** and the phone stays rooted through init_boot. Unlike the script, the Toolbox does not stop when the phone is already on the picked build; it says so in the log.
 
-**Cancel** stops the running command, download or wait. A `fastboot flash` still running after 30 seconds asks whether to stop it, as does an `adb sideload` with no new output for 2 minutes; both ask again every 2 minutes if you keep waiting. Every command and step logs how long it took and appends it to `artifacts	imings.csv` in the data folder, with the longest gap in its output, to tune those delays from. **Quick actions** has reboot buttons, a box for one-off `adb`/`fastboot` commands, a button that opens `scripts\update-lineage.ps1` in a PowerShell window, and one that opens the data folder. A failed sideload or command shows as failed.
+**Cancel** stops the running command, download or wait. A `fastboot flash` still running after 30 seconds asks whether to stop it, as does an `adb sideload` with no new output for 2.5 minutes; both ask again every 2 minutes if you keep waiting. Log lines start with the local time (command output is left as it is), and a timer at the top right shows how long the last step or autorun took. Every command and step logs how long it took and appends it to `artifacts	imings.csv` in the data folder, with the longest gap in its output, to tune those delays from. **Quick actions** has reboot buttons, a box for one-off `adb`/`fastboot` commands, a button that opens `scripts\update-lineage.ps1` in a PowerShell window, and one that opens the data folder. A failed sideload or command shows as failed.
 
 The command box runs only these, and refuses everything else, including options such as `-s`:
 
@@ -78,7 +78,7 @@ Files (all builds must match), under `artifacts\`:
 - `mindthegapps\MindTheGapps-<version>-arm64-<stamp>.zip` (the version must match the Android version of the LineageOS build)
 - `orangefox\OrangeFox-<version>-dodge.zip` (the newest release for `dodge` from the [OrangeFox download page](https://orangefox.download/device/dodge))
 
-Order: LineageOS, then MindTheGapps, then OrangeFox last. The LineageOS zip can overwrite the recovery, so OrangeFox goes on last.
+Order: LineageOS, then MindTheGapps, then OrangeFox. The LineageOS zip can overwrite the recovery, so OrangeFox goes on after it.
 
 ### 0. Prepare OrangeFox's recovery.img (once)
 
@@ -125,7 +125,7 @@ When recovery says it can't verify the signature, choose **Yes**. That's expecte
 
 Tap **Reboot system now**. The first boot can take several minutes. Confirm LineageOS and Google apps work before continuing.
 
-### 5. Install OrangeFox (last)
+### 5. Install OrangeFox
 
 ```powershell
 .\platform-tools\adb.exe reboot bootloader

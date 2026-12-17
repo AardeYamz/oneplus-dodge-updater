@@ -7,7 +7,7 @@
   runtime that ships with Windows 10/11, so the exe is a few MB; toolbox\src\ does the phone, network and disk work.
   Needs Rust with the MSVC toolchain (https://rustup.rs).
 
-  Runs cargo build with output in %LOCALAPPDATA%\dodge-toolbox-target, then copies "Dodge Toolbox <version>.exe" to
+  Runs cargo build with output in %LOCALAPPDATA%\dodge-toolbox-target, then copies "Dodge Toolbox <version> <yyyy-MM-dd-HHmm>.exe" (UTC build time) to
   the repo root. Keep the exe there so it finds artifacts\ and scripts\.
 
   Theme: ui\theme\ is not committed. Every cargo build first runs toolbox\build.rs, which downloads the version
@@ -21,7 +21,7 @@
 .PARAMETER Commit
   Build a commit, tag or branch (anything git accepts, e.g. 2d4f596, v0.29.0, origin/main) instead of the files in
   this checkout, which are left as they are. It is checked out in %LOCALAPPDATA%\dodge-toolbox-commit-src for the
-  build, with its own theme pin, and the exe is named "Dodge Toolbox <version> <short sha>.exe". Cannot be combined
+  build, with its own theme pin, and the exe is named "Dodge Toolbox <version> <yyyy-MM-dd-HHmm> <short sha>.exe". Cannot be combined
   with -BumpTheme.
 
 .PARAMETER Tag
@@ -138,7 +138,8 @@ try {
     if (-not (Test-Path -LiteralPath $exe)) { throw "Build produced no exe at $exe" }
 
     # The exe looks for artifacts\ and scripts\ next to itself.
-    $dest = Join-Path $root "Dodge Toolbox $version$suffix.exe"
+    $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd-HHmm')
+    $dest = Join-Path $root "Dodge Toolbox $version $stamp$suffix.exe"
     Copy-Item -LiteralPath $exe $dest -Force
     Write-Host "Built: $dest" -ForegroundColor Green
 }

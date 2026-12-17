@@ -198,6 +198,55 @@ pub fn has_susfs(data: &[u8]) -> bool {
     data.windows(5).any(|w| w == b"susfs")
 }
 
+/// `uname -r` like `6.6.164-4k-g2d6daf0b0524`: the kernel version and the source commit.
+pub fn kernel_release(uname: &str) -> Option<(String, String)> {
+    let mut parts = uname.trim().split('-');
+    let version = parts.next().filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))?;
+    let commit = parts.filter_map(|p| p.strip_prefix('g')).find(|c| c.len() >= 7 && c.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    Some((version.to_string(), commit.to_string()))
+}
+
+/// The version in a kernel's `Linux version 6.6.164-4k (...)` banner, from a bare Image or an uncompressed boot.img.
+pub fn linux_version(data: &[u8]) -> Option<String> {
+    const MARK: &[u8] = b"Linux version ";
+    data.windows(MARK.len()).enumerate().filter(|(_, w)| *w == MARK).find_map(|(i, _)| {
+        let v: String =
+            data[i + MARK.len()..].iter().take(20).map(|&b| b as char).take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        v.starts_with(|c: char| c.is_ascii_digit()).then_some(v)
+    })
+}
+
+/// The newest KernelSU-Next + SUSFS zip in GitHub's release list built for this kernel version and LineageOS commit.
+/// The release notes name the commit as "`LineageOS` @ `<sha>`". An asset without a published SHA-256 is not used.
+pub fn pick_susfs_release(releases: &Value, version: &str, commit: &str) -> Result<RemoteFile, String> {
+    const MARK: &str = "`LineageOS` @ `";
+    let ksun = format!("-{version}-KernelSU-Next_");
+    releases
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| {
+            let body = r["body"].as_str().unwrap_or_default();
+            let built = body.split_once(MARK).and_then(|(_, rest)| rest.split('`').next()).unwrap_or_default();
+            r["draft"] != true && built.len() >= 7 && (commit.starts_with(built) || built.starts_with(commit))
+        })
+        .flat_map(|r| r["assets"].as_array().into_iter().flatten())
+        .find_map(|a| {
+            let name = a["name"].as_str()?;
+            // The name becomes a local path, so no separators.
+            if !name.contains(&ksun) || !name.ends_with(".zip") || name.contains(['/', '\\']) {
+                return None;
+            }
+            Some(RemoteFile {
+                filename: name.to_string(),
+                url: a["browser_download_url"].as_str()?.to_string(),
+                sha256: a["digest"].as_str()?.strip_prefix("sha256:")?.to_string(),
+                size: a["size"].as_u64()?,
+            })
+        })
+        .ok_or_else(|| format!("No KernelSU-Next + SUSFS release for kernel {version} at commit {commit} yet."))
+}
+
 /// `dumpsys package <pkg>`: the integer `versionCode=NNN` (the first one). None when the package is not installed.
 pub fn pkg_version_code(out: &str) -> Option<u64> {
     out.match_indices("versionCode=").find_map(|(i, _)| {
@@ -297,6 +346,23 @@ pub fn newest_patched(listing: &str, pushed_at: u64) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn susfs_release_matches_version_and_commit() {
+        let (version, commit) = kernel_release("6.6.164-4k-g2d6daf0b0524\r\n").unwrap();
+        assert_eq!((version.as_str(), commit.as_str()), ("6.6.164", "2d6daf0b0524"));
+        assert!(kernel_release("6.6.164-4k").is_none());
+        assert_eq!(linux_version(b"Linux version %s\0Linux version 6.6.164-4k (x)").as_deref(), Some("6.6.164"));
+
+        let asset = |name: &str| serde_json::json!({ "name": name, "browser_download_url": "u", "digest": "sha256:ab", "size": 1 });
+        let releases = serde_json::json!([
+            { "body": "`LineageOS` @ `0123456789`", "assets": [asset("AK3-6.6.164-KernelSU-Next_3-SUSFS.zip")] },
+            { "body": "- `LineageOS` @ `2d6daf0b0`", "assets": [asset("AK3-6.6.164-BakaSU_1-SUSFS.zip"), asset("AK3-6.6.164-KernelSU-Next_2-SUSFS.zip")] },
+        ]);
+        assert_eq!(pick_susfs_release(&releases, &version, &commit).unwrap().filename, "AK3-6.6.164-KernelSU-Next_2-SUSFS.zip");
+        assert!(pick_susfs_release(&releases, "6.6.144", &commit).is_err());
+        assert!(pick_susfs_release(&releases, &version, "fffffffffff").is_err());
+    }
 
     #[test]
     fn adb() {

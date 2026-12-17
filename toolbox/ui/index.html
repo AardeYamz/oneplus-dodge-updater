@@ -19,6 +19,7 @@
       <button id="latest" class="yl-btn filled" title="Ask the LineageOS API for the newest nightly">Get latest build</button>
       <button id="refresh" class="yl-btn">Refresh</button>
     </div>
+    <span id="timer" class="pill" role="timer" title="Time the last step or autorun took" hidden></span>
     <button type="button" class="yl-theme-toggle" data-yl-theme-toggle></button>
   </header>
 
@@ -31,9 +32,9 @@
       <ol id="steps"></ol>
 
       <details class="box susfs">
-        <summary>SUSFS kernel (advanced)</summary>
-        <p>Swap in a KernelSU-Next + SUSFS boot.img for root-hiding: back up, verify and flash it, then check it (and roll back if needed). See docs/susfs-flash-guide.md. Pick the build in step 1 and set the SUSFS boot.img in Settings first. Re-apply after every OTA, which overwrites boot.</p>
-        <ol id="susfsSteps"></ol>
+        <summary>Advanced</summary>
+        <p>Undo the SUSFS kernel: restore the boot and init_boot saved by "Back up boot". See docs/susfs-flash-guide.md.</p>
+        <ol id="advancedSteps"></ol>
       </details>
 
       <details class="box">
