@@ -1,0 +1,6 @@
+id=takr_keybox
+name=T.A.K.R. Keybox
+version=v1.0.0
+versionCode=1
+author=AardeYamz
+description=Installs a keybox from T.A.K.R. (keybox.kowx712.cc) through its own page. Checks the active keybox and warns before it expires.

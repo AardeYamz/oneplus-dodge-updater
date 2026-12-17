@@ -37,6 +37,7 @@ flowchart LR
 ```
 scripts/            update-lineage.ps1, build-toolbox.ps1, shared helpers and their tests
 toolbox/            Tauri app: Rust in src/, page in ui/
+modules/            KernelSU-Next modules (T.A.K.R. keybox helper)
 .claude/skills/     Claude skill for running an update
 docs/               update flow, audit findings
 .github/            CI, build and Dependabot config

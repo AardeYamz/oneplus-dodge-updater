@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>T.A.K.R. Keybox</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>T.A.K.R. Keybox</h1>
+      <p class="sub">Checks your active keybox and installs a new one from T.A.K.R. (keybox.kowx712.cc).</p>
+    </header>
+
+    <section class="card">
+      <h2>Active keybox</h2>
+      <div id="status" class="status">Reading...</div>
+    </section>
+
+    <section class="card">
+      <h2>Refresh</h2>
+      <p id="candidate" class="note">-</p>
+      <div class="buttons">
+        <button id="open" class="primary" type="button">Open T.A.K.R.</button>
+        <button id="check" type="button">Check now</button>
+        <button id="file-btn" type="button">Install from file</button>
+        <button id="revert" class="quiet" type="button">Revert backup</button>
+      </div>
+      <input id="file" type="file" accept=".xml,text/xml,application/xml" hidden>
+      <p class="hint">T.A.K.R. asks Cloudflare to check that a person picks the keybox. This module does not bypass that check. Pick a keybox in the T.A.K.R. page; the module installs it and runs killpi.sh. A downloaded keybox.xml works too with "Install from file".</p>
+    </section>
+
+    <section class="card">
+      <h2>Last action</h2>
+      <pre id="log">-</pre>
+    </section>
+  </main>
+
+  <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="T.A.K.R. keybox list">
+    <div class="bar">
+      <span>Tap a keybox in T.A.K.R. to install it</span>
+      <button id="close" type="button">Close</button>
+    </div>
+    <div class="frame-wrap">
+      <div id="loading" class="loading">Loading T.A.K.R....</div>
+      <iframe id="repo" title="T.A.K.R." allow="clipboard-read *; clipboard-write *"></iframe>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
