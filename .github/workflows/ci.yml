@@ -23,7 +23,7 @@ jobs:
       security-events: write  # zizmor and CodeQL upload SARIF to code scanning
       actions: read
       id-token: write         # ci.yml's nested sync-prs job asks for it, even when off
-    uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@c01826f0b76b5ac00723b0375da3f8fb7626d436 # v1.25.14
+    uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@55c0f04e885ce098f653308cb96becb9f71ab2af # chore/codeql-parallel (temporary: measuring infra-workflows PR, not for merge)
     with:
       codeql: true
       codeql-languages: actions,javascript-typescript,rust
