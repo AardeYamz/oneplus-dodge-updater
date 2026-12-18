@@ -37,4 +37,4 @@ jobs:
     permissions:
       contents: read
       pull-requests: write   # comments which branches to delete
-    uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@c01826f0b76b5ac00723b0375da3f8fb7626d436 # v1.25.14
+    uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@9927442f5d379250845c70ed877342fb6f718927 # v1.25.17
