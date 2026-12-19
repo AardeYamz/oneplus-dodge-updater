@@ -8,7 +8,7 @@
 
 > ⚠️ **Read this log bottom-up.** The newest findings are at the bottom, and the sections that later turned out wrong are marked **SUPERSEDED** where they stand. The setup guide is [play-integrity-guide.md](play-integrity-guide.md). Most "FAIL" readings in the first half of this log were **SPIC false-negatives** (deprecated classic API + 429 throttling). Do NOT trust them.
 
-> ⚠️ **The pool keybox dies on 2026-12-16 06:14 UTC. It is no longer in use.** The active keybox is now **T.A.K.R. 65** (leaf serial `9b7c9a4fee3498ea378e191481d13ba0`), installed on 2026-12-15 at 23:17 UTC. Its leaf expires **2026-12-24 22:56 UTC**. Re-checked on **2026-12-16 at 02:29 UTC**: `https://evoker.qzz.io/key` still serves the same pool key (`90e5560dc356e8d28f3db490f1ae1f3a`, expires 06:14:28 UTC) and it is not on Google's CRL. So **restoring AlwaysStrong does not renew it** — its hourly auto-fetch returns the same key. The T.A.K.R. list still has 67 entries; entries 65, 66 and 67 are unchanged. All three gave Basic only when tested. **Next expiry: 2026-12-24 22:56 UTC** — install a newer keybox before then. See the keybox replacement audit and the keybox swap updates below.
+> ⚠️ **The pool keybox dies on 2026-12-16 06:14 UTC. It is no longer in use.** The active keybox is now **T.A.K.R. 65** (leaf serial `9b7c9a4fee3498ea378e191481d13ba0`), installed on 2026-12-15 at 23:17 UTC. Its leaf expires **2026-12-24 22:56 UTC**. Re-checked on **2026-12-16 at 02:29 UTC**: `https://evoker.qzz.io/key` still serves the same pool key (`90e5560dc356e8d28f3db490f1ae1f3a`, expires 06:14:28 UTC) and it is not on Google's CRL. So **restoring AlwaysStrong does not renew it** — its hourly auto-fetch returns the same key. The T.A.K.R. list still has 67 entries; entries 65, 66 and 67 are unchanged. All three gave Basic only when tested. **Next expiry: 2026-12-24 22:56 UTC** — install a newer keybox before then. On 2026-12-17 02:27 UTC the pool URL served a new key (`74a005e198911d4c36724f7dbb68a9bf`, expires 2026-12-20 06:17 UTC, not on the CRL). See the keybox replacement audit, the keybox swap updates and the auto-refresh recipe below.
 
 - **MEETS_BASIC_INTEGRITY**: ✅ **PASS** — verified via **kblack "Play Integrity Check"** (`com.kblack.demo_play_integrity_api`, current STANDARD Integrity API) Device Integrity row, fresh check 13:02. Re-checked at **23:19 UTC** with the T.A.K.R. 65 keybox: still PASS.
 - **MEETS_DEVICE_INTEGRITY**: FAIL — **server-side**. Keybox is valid + unrevoked (full chain checked vs Google CRL) and the local attestation stack works; Google **soft-bans the shared `@keyboxstrong` pool keybox** for Device. Fix = a **PRIVATE, unrevoked keybox**; module choice is irrelevant.
@@ -994,3 +994,60 @@ Duck after: **Mount Danger → Info** ("Mount observation coverage is limited"),
 - `add_open_redirect /proc/version <fake>` (the proper fix) returns **`-ENOTSUPP` ("not supported, enable it in kernel")**, same as `add_sus_mount`/`add_sus_path`. Despite `ksud susfs features` listing SUS_MOUNT / SUS_PATH / OPEN_REDIRECT, this pershoot/hot-YUser build only actually wires **`hide_sus_mnts_for_non_su_procs`** and **`set_uname`**. So `/proc/version` can't be spoofed here; System Properties stays Danger until a kernel is built with those susfs ioctls enabled (candidate follow-up: rebuild `~/GitHub/oneplus-dodge-kernel` with them, or file upstream).
 
 **Net device state:** susfs kernel + mount-hiding (persistent), KSU-Next API 7, Play Integrity Basic, TAKR 65 keybox, Duck 4 Danger / 3 Warning. Rollback still staged at `C:\Users\Yannis Lam\dodge-flash\backup\`.
+
+---
+
+## UPDATE — 2026-12-17 02:30 UTC — Keybox auto-refresh recipe (TrickyStore-autofetch v1.4.1)
+
+**Goal:** do not let the **2026-12-24 22:56 UTC** expiry of T.A.K.R. 65 catch us out. TrickyStore-OSS does not refresh `keybox.xml` by itself. `R05P0/TrickyStore-autofetch` v1.4.1 (vetted on 2026-12-14, then removed) can do it. It writes only to `/data/adb/tricky_store/keybox.xml`.
+
+**Source check on 2026-12-17 02:27 UTC:** `https://evoker.qzz.io/key` now serves a **new pool key**, not the old one:
+
+| | Old pool key | New pool key (2026-12-17) |
+|---|---|---|
+| Leaf serial | `90e5560dc356e8d28f3db490f1ae1f3a` | `74a005e198911d4c36724f7dbb68a9bf` |
+| Leaf notAfter (UTC) | 2026-12-16 06:14:28 (expired) | **2026-12-20 06:17:38** |
+| On CRL? | No | No (1,881 entries) |
+| Notes | T.A.K.R. entry 57 | 4 certs, ECDSA; **not yet tested on the device** |
+
+**Install:** flash the v1.4.1 zip (`TrickyStore-autofetch.zip`, sha256 `5c7046489fd40cca4b88bc465ccf589015226f3f6bfaaa3f830597258132d351`, 47,908 bytes) in the KernelSU-Next manager and reboot. After the first boot, edit `/data/adb/trickystore_autofetch/config.conf`. The module copies this file from its module folder on the first boot; changes to it survive module updates and apply on the next check cycle (no reboot needed):
+
+```shell
+SOURCES="custom"
+CUSTOM_URL="https://evoker.qzz.io/key"
+INTERVAL=3600
+AUTO_INSTALL=1
+```
+
+- `SOURCES="custom"` replaces the default `SOURCES="ddex yurikey"`. ddex and yurikey are then never tried. In v1.4.1, `custom` means "use `CUSTOM_URL`".
+- `INTERVAL=3600` is the minimum allowed value (1 hour).
+- `AUTO_INSTALL=1` lets the module write a valid candidate to `keybox.xml` by itself. With `0`, it only notifies and waits for Apply.
+- The other defaults stay: `EXPIRY_WARN_DAYS=14` and `RENEW_PIF=1` (PIF renewal runs only in Apply, which this recipe does not use).
+
+**How the loop works (v1.4.1 code):**
+
+1. It runs once after boot, then every hour. Each cycle it checks the active keybox leaf serial against Google's CRL and reads the leaf expiry.
+2. A valid, unrevoked keybox is left alone. Warnings start 14 days before expiry, so T.A.K.R. 65 is already in the warning window.
+3. It replaces the keybox only after the active key is **revoked or expired**. Autofetch reads the expiry date only (UTC midnight), so it treats T.A.K.R. 65 as expired from **2026-12-24 00:00 UTC** — about 23 hours before the real leaf notAfter (22:56 UTC). The first hourly cycle after that tries `CUSTOM_URL`.
+4. A candidate is rejected if it is not a keybox, is on the CRL, is expired, or has the same serial as the active key.
+5. With `AUTO_INSTALL=1`, an accepted candidate is copied to `/data/adb/tricky_store/keybox.xml` (the old key is saved to `/data/adb/trickystore_autofetch/keybox.prev.xml`) and a notification is posted. Log: `/data/adb/trickystore_autofetch/autofetch.log`.
+
+**After a refresh — do NOT tap Apply.** The Action → Apply button (or `action.sh apply`) runs `pm clear com.google.android.gms`, `pm clear com.android.vending` and a reboot. That signs you out of Google Play and breaks this log's rule: never `pm clear com.google.android.gms`. With `AUTO_INSTALL=1` the new keybox is already in place without Apply. Instead:
+
+```bash
+adb shell su -c "sh /data/adb/modules/playintegrityfix/killpi.sh"
+```
+
+Then run one **kblack** check and read the Device Integrity row (`{}` Json view). Do not use SPIC. TrickyStore-OSS reloads `keybox.xml` live, so no reboot is needed.
+
+**Check the setup:**
+
+```bash
+adb shell su -c "cat /data/adb/trickystore_autofetch/config.conf"
+adb shell su -c "sh /data/adb/modules/trickystore_autofetch/action.sh test-source custom"
+adb shell su -c "sh /data/adb/modules/trickystore_autofetch/action.sh check-now"
+```
+
+`test-source custom` fetches the URL, checks it and installs nothing. `check-now` runs one status check.
+
+**Limit of this recipe:** the hourly loop only acts when T.A.K.R. 65 is expired or revoked. The single source is the `evoker.qzz.io` pool. On 2026-12-17 its key expires **2026-12-20 06:17 UTC**, so it will be expired by 24 Dec unless the pool rotates again. If the pool has no valid key on 24 Dec, autofetch posts "Keybox refresh failed" and keeps the expired keybox. **Keep a manual T.A.K.R. download as the fallback:** check the T.A.K.R. list before 24 Dec, download in a browser (the captcha cannot be bypassed), and install with the commands in "Backup, install and revert commands" above. The pool key is still a shared public key: it gives Basic only, not Device.
