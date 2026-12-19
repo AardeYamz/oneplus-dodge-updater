@@ -51,15 +51,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: toolbox
+      # --locked: a Cargo.lock that does not match Cargo.toml fails here, instead of cargo updating it and testing other crates.
       - name: Test
-        run: cargo test --manifest-path toolbox/Cargo.toml --profile fast
+        run: cargo test --manifest-path toolbox/Cargo.toml --profile fast --locked
       # A warning fails the build here, so new ones cannot pile up unnoticed.
       - name: Clippy
         run: |
           rustup component add clippy
-          cargo clippy --manifest-path toolbox/Cargo.toml --all-targets --profile fast -- -D warnings
+          cargo clippy --manifest-path toolbox/Cargo.toml --all-targets --profile fast --locked -- -D warnings
       - name: Build
-        run: cargo build --manifest-path toolbox/Cargo.toml --profile fast
+        run: cargo build --manifest-path toolbox/Cargo.toml --profile fast --locked
       # The script helpers run against stub adb/fastboot; PowerShell 7 on both OSes, Windows PowerShell 5.1 as well on Windows.
       - name: Test script helpers (PowerShell 7)
         if: runner.os == 'Windows' || !vars.RUNNER   # the home runner image has no pwsh
