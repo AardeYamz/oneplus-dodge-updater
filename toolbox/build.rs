@@ -4,7 +4,7 @@
 // which embeds ui/ into the exe.
 //   DODGE_SKIP_THEME=1  build without fetching (offline checks only: the app then has no theme)
 use sha2::{Digest, Sha256};
-use std::{env, fs, io::Read, path::Path};
+use std::{env, fs, io::Read, path::Path, time::Duration};
 
 // The same hex encoder the app uses, so a hash is spelled one way in both places.
 #[path = "src/hash.rs"]
@@ -44,6 +44,8 @@ fn fetch_pinned(pin: &Path, dir: &Path) -> Result<(), String> {
     let pin: serde_json::Value = serde_json::from_slice(&fs::read(pin).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let version = pin["version"].as_str().ok_or("theme.json has no version")?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // Small files, so a limit on the whole request: a stalled server fails the build instead of hanging it.
+    let http: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(60))).build().into();
     for name in FILES {
         let want = pin["files"][name].as_str().ok_or(format!("theme.json has no hash for {name}"))?;
         let file = dir.join(name);
@@ -52,7 +54,7 @@ fn fetch_pinned(pin: &Path, dir: &Path) -> Result<(), String> {
         }
         let url = format!("{BASE}/{version}/{name}");
         let mut data = Vec::new();
-        ureq::get(&url)
+        http.get(&url)
             .call()
             .map_err(|e| format!("{url}: {e}"))?
             .into_body()
