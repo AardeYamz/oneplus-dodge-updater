@@ -23,7 +23,7 @@ jobs:
       security-events: write  # zizmor and CodeQL upload SARIF to code scanning
       actions: read
       id-token: write         # ci.yml's nested sync-prs job asks for it, even when off
-    uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@55c0f04e885ce098f653308cb96becb9f71ab2af # chore/codeql-parallel (temporary: measuring infra-workflows PR, not for merge)
+    uses: AardeYamz/infra-workflows/.github/workflows/ci.yml@d35f15cea879e24b16d18e166ed0e71e65bec9cd # v1.25.27
     with:
       codeql: true
       codeql-languages: actions,javascript-typescript,rust
@@ -37,4 +37,4 @@ jobs:
     permissions:
       contents: read
       pull-requests: write   # comments which branches to delete
-    uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@9927442f5d379250845c70ed877342fb6f718927 # v1.25.17
+    uses: AardeYamz/infra-workflows/.github/workflows/branch-limit.yml@d35f15cea879e24b16d18e166ed0e71e65bec9cd # v1.25.27
