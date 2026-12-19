@@ -127,7 +127,7 @@ try {
 
     # build.rs fetches the pinned theme (SHA-256 checked) and renders the icon before compiling.
     $profile = if ($Fast) { 'fast' } else { 'release' }
-    cargo build --manifest-path (Join-Path $app 'Cargo.toml') --profile $profile --target-dir $out
+    cargo build --manifest-path (Join-Path $app 'Cargo.toml') --profile $profile --locked --target-dir $out
     if ($LASTEXITCODE) { throw 'cargo build failed' }
 
     $version = (Select-String -LiteralPath (Join-Path $app 'Cargo.toml') -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
