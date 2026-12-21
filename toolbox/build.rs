@@ -83,7 +83,7 @@ fn render_icons(svg: &Path, out: &Path) -> Result<(), String> {
         return Ok(());
     }
     let data = fs::read(svg).unwrap_or_else(|_| FALLBACK_SVG.as_bytes().to_vec());
-    let tree = resvg::usvg::Tree::from_data(&data, &resvg::usvg::Options::default()).map_err(|e| e.to_string())?;
+    let tree = resvg::usvg::Tree::from_data(&data, &resvg::usvg::Options::default(), &resvg::usvg::Resolvers::default()).map_err(|e| e.to_string())?;
     let render = |n: u32| -> Result<resvg::tiny_skia::Pixmap, String> {
         let mut pm = resvg::tiny_skia::Pixmap::new(n, n).ok_or("bad icon size")?;
         let (w, h) = (tree.size().width(), tree.size().height());
