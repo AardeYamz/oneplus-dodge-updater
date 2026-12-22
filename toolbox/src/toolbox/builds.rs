@@ -31,6 +31,9 @@ impl Toolbox {
     /// `file` (a ROM zip already on disk) wins over `build`. It must be a nightly the API still lists, because the
     /// published SHA-256 and the matching recovery.img / init_boot.img come from there. Remembers the pick as the target.
     pub(crate) fn latest(&self, build: &str, file: &str) -> R<Value> {
+        if !build.is_empty() && !parse::valid_build_date(build) {
+            return Err(format!("'{build}' is not a build date (yyyyMMdd)."));
+        }
         let name = Path::new(file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let wanted = if file.is_empty() {
             build.to_string()

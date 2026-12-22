@@ -36,6 +36,19 @@ pub fn adb_version(out: &str) -> Option<String> {
     })
 }
 
+/// A build date as the picker sends it: exactly eight digits (yyyyMMdd). Anything else never reaches the API.
+pub fn valid_build_date(build: &str) -> bool {
+    build.len() == 8 && build.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// True when the phone already reports this nightly: `current` (ro.lineage.version) contains "<major>.<minor>-<date>",
+/// the same test scripts/update-lineage.ps1 uses. An unknown filename is never "installed".
+pub fn already_installed(current: &str, filename: &str) -> bool {
+    let want: Vec<&str> = filename.split('-').skip(1).take(2).collect();
+    let is_version = |v: &str| v.split('.').count() == 2 && v.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    want.len() == 2 && is_version(want[0]) && valid_build_date(want[1]) && current.contains(&want.join("-"))
+}
+
 /// "lineage-23.0-20261105-nightly-dodge-signed.zip" -> ("23", "20261105"). Was `/lineage-(\d+)\.(\d+)-(\d{8})/`.
 pub fn lineage_version(filename: &str) -> Option<(String, String)> {
     fn digits(s: &str) -> usize {
@@ -346,6 +359,25 @@ pub fn newest_patched(listing: &str, pushed_at: u64) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_date_must_be_eight_digits() {
+        assert!(valid_build_date("20261105"));
+        for bad in ["", "x", "2026110", "202611055", "2026-1105", "２０２６１１０５"] {
+            assert!(!valid_build_date(bad), "{bad:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn already_installed_matches_the_script_test() {
+        let file = "lineage-23.0-20261105-nightly-dodge-signed.zip";
+        assert!(already_installed("23.0-20261105-NIGHTLY-dodge", file));
+        assert!(already_installed("lineage-23.0-20261105-NIGHTLY-dodge", file));
+        assert!(!already_installed("23.0-20261104-NIGHTLY-dodge", file));
+        assert!(!already_installed("22.2-20261105-NIGHTLY-dodge", file));
+        assert!(!already_installed("", file));
+        assert!(!already_installed("23.0-20261105", "lineage-23-20261105-nightly-dodge-signed.zip"));
+    }
 
     #[test]
     fn susfs_release_matches_version_and_commit() {
