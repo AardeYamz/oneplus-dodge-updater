@@ -146,7 +146,8 @@ function renderSteps() {
       if (!r.ok) { result.textContent = '✖ ' + r.error; return false; }
       result.textContent = typeof r.result === 'string' ? r.result : s.id === 'susfsCheck' ? describeSusfs(r.result) : describeBuild(r.result);
       if (s.id === 'pickBuild') note(result.textContent, r.result.majorChange ? 'err' : 'ok');
-      return true;
+      // Already on this nightly: report false so an autorun stops here, before any flash step (as update-lineage.ps1 does).
+      return !(s.id === 'pickBuild' && r.result.alreadyInstalled);
     };
     li.querySelector('button').onclick = () => run();
     runners.push({ s, li, run });

@@ -37,10 +37,16 @@ const STALL_AGAIN: Duration = Duration::from_secs(120); // after "Keep waiting" 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 impl Toolbox {
-    /// Prefer adb/fastboot from the chosen platform-tools folder; an old adb (1.0.39) on PATH fails on 3 GB sideloads.
-    pub(crate) fn tool(&self, name: &str) -> PathBuf {
-        let exe = Path::new(&self.s("platformTools")).join(if cfg!(windows) { format!("{name}.exe") } else { name.into() });
-        if exe.exists() { exe } else { PathBuf::from(name) }
+    /// adb/fastboot from the chosen platform-tools folder. There is no PATH fallback: an old adb on PATH (1.0.39) fails
+    /// on 3 GB sideloads, so a missing tool is an error that names the folder.
+    pub(crate) fn tool(&self, name: &str) -> R<PathBuf> {
+        let dir = self.s("platformTools");
+        let exe = Path::new(&dir).join(if cfg!(windows) { format!("{name}.exe") } else { name.into() });
+        if exe.is_file() {
+            Ok(exe)
+        } else {
+            Err(format!("{name} not found in platformTools ({dir}). Point platformTools at the Android SDK Platform-Tools folder."))
+        }
     }
 
     /// Run a command and stream its output to the log (unless quiet).
@@ -200,11 +206,22 @@ impl Toolbox {
     }
 
     pub(crate) fn adb(&self, args: &[&str], quiet: bool) -> Out {
-        self.run(&self.tool("adb"), args, quiet)
+        self.tool_run("adb", args, quiet)
     }
 
     pub(crate) fn fastboot(&self, args: &[&str], quiet: bool) -> Out {
-        self.run(&self.tool("fastboot"), args, quiet)
+        self.tool_run("fastboot", args, quiet)
+    }
+
+    /// Runs adb or fastboot. A missing tool is logged and comes back as a failed Out whose text says why.
+    fn tool_run(&self, name: &str, args: &[&str], quiet: bool) -> Out {
+        match self.tool(name) {
+            Ok(exe) => self.run(&exe, args, quiet),
+            Err(e) => {
+                self.log(&e, "err");
+                Out { code: None, out: e }
+            }
+        }
     }
 
     pub fn cancel(&self) {

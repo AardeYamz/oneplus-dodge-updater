@@ -96,9 +96,15 @@ impl Toolbox {
     pub(crate) fn pick_build(&self, build: &str, file: &str) -> R<Value> {
         let t = self.latest(build, file)?;
         let current = if self.device_state() == "device" { self.prop("ro.lineage.version") } else { String::new() };
+        let filename = t["filename"].as_str().unwrap_or_default();
         let major = t["major"].as_str().unwrap_or_default();
         let major_change = !current.is_empty() && !current.starts_with(&format!("{major}."));
-        Ok(json!({ "filename": t["filename"], "size": t["size"], "current": current, "majorChange": major_change }))
+        // The phone already runs this nightly: the UI must not carry on into the flash steps (update-lineage.ps1 stops too).
+        let already_installed = parse::already_installed(&current, filename);
+        Ok(json!({
+            "filename": filename, "size": t["size"], "current": current,
+            "majorChange": major_change, "alreadyInstalled": already_installed
+        }))
     }
 
     /// What would stop a later step: a tool that does not run, or a zip the flow needs but cannot find.
@@ -107,8 +113,10 @@ impl Toolbox {
         let mut bad = Vec::new();
         let dir = self.s("platformTools");
         for tool in ["adb", "fastboot"] {
-            if self.run(&self.tool(tool), &["--version"], true).code != Some(0) {
-                bad.push(format!("{tool} does not run (platformTools: {dir})."));
+            match self.tool(tool) {
+                Ok(exe) if self.run(&exe, &["--version"], true).code == Some(0) => {}
+                Ok(_) => bad.push(format!("{tool} does not run (platformTools: {dir}).")),
+                Err(e) => bad.push(e),
             }
         }
         for (key, label) in [("gapps", "GApps zip"), ("foxZip", "OrangeFox zip")] {
@@ -385,7 +393,7 @@ impl Toolbox {
             self.guard_device()?;
         }
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let r = self.run(&self.tool(cmd), &args, false);
+        let r = self.run(&self.tool(cmd)?, &args, false);
         self.check_cancel()?;
         // `adb sideload` is judged by its output, like the sideload steps.
         if args.first() == Some(&"sideload") && parse::sideload_ok(&r.out) {
