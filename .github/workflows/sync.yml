@@ -19,6 +19,6 @@ jobs:
     permissions:
       contents: read    # nothing is written with GITHUB_TOKEN
       id-token: write   # proves to the broker which repo and workflow this is
-    uses: AardeYamz/infra-workflows/.github/workflows/sync-prs-broker.yml@2abca8673e659d22a7a0d01783cf1eccb0932bbc # v1.25.30
+    uses: AardeYamz/infra-workflows/.github/workflows/sync-prs-broker.yml@f1edd628164ba9cf460602b07d291ec061da1e73 # v1.25.31
     with:
       broker-url: ${{ vars.BROKER_URL }}
