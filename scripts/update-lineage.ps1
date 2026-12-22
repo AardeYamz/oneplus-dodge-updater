@@ -51,6 +51,7 @@
 #>
 [CmdletBinding()]
 param(
+  [ValidatePattern('^\d{8}$')]
   [string]$Build,
   [string]$DataRoot,
   [string]$Device = 'dodge',
@@ -143,7 +144,7 @@ Invoke-Sideload $zip   # stopping near 47% with "Total xfer: 1.00x" is normal
 
 # --- 2. Switch slot, then GApps ---
 Wait-Tap 'On the phone: Advanced -> Reboot to recovery, then Apply update -> Apply from ADB'
-Start-Sleep 20; Wait-Adb 'sideload'
+Wait-Adb 'sideload'
 Invoke-Sideload $Gapps   # answer Yes to the signature warning
 
 # --- 3. Boot once ---
