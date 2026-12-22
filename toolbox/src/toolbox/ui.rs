@@ -8,6 +8,7 @@ use std::{
     io::Write,
     path::PathBuf,
     process::{Command, Stdio},
+    sync::Once,
 };
 use tauri::Emitter;
 use time::{OffsetDateTime, Time};
@@ -42,12 +43,23 @@ impl Toolbox {
         }
     }
 
-    /// Keep log.txt to about 8 MB: rename it before a new run writes more.
+    /// Called before each step. Keeps log.txt to about 8 MB by renaming it, and heads the first step of each app run
+    /// with the date, which the per-line times do not carry.
     pub(crate) fn rotate_log(&self) {
         let file = self.artifact(&["log.txt"]);
         if fs::metadata(&file).is_ok_and(|m| m.len() > 8 * 1024 * 1024) {
             let _ = fs::rename(&file, self.artifact(&["log.1.txt"]));
         }
+        static HEADED: Once = Once::new();
+        HEADED.call_once(|| {
+            if let Some(dir) = file.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&file) {
+                let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
+                let _ = writeln!(f, "\n=== Run of {} ===", now.date());
+            }
+        });
     }
 
     pub(crate) fn progress(&self, p: Value) {
