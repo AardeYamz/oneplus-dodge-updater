@@ -17,6 +17,30 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # Rust test coverage for Codecov (Linux only; the `build` jobs below are the gate).
+  coverage:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Tauri system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev libssl-dev pkg-config
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-llvm-cov
+      - name: Test with coverage
+        run: cargo llvm-cov --manifest-path toolbox/Cargo.toml --profile fast --locked --lcov --output-path lcov.info
+      # No token: the Codecov account accepts tokenless uploads for public repos.
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          files: lcov.info
+          disable_search: true
+
   build:
     name: build (${{ matrix.name }})
     strategy:
