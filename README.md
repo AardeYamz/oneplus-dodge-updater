@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/AardeYamz/oneplus-dodge-updater/actions/workflows/ci.yml/badge.svg)](https://github.com/AardeYamz/oneplus-dodge-updater/actions/workflows/ci.yml)
 [![Build](https://github.com/AardeYamz/oneplus-dodge-updater/actions/workflows/build.yml/badge.svg)](https://github.com/AardeYamz/oneplus-dodge-updater/actions/workflows/build.yml)
+[![codecov](https://codecov.io/gh/AardeYamz/oneplus-dodge-updater/graph/badge.svg)](https://codecov.io/gh/AardeYamz/oneplus-dodge-updater)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5391FE?logo=powershell&logoColor=white)](https://learn.microsoft.com/en-us/powershell/)
 [![Rust](https://img.shields.io/badge/Rust-Tauri-000000?logo=rust&logoColor=white)](https://tauri.app/)
 
