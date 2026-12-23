@@ -148,6 +148,11 @@ pub struct Release {
 
 pub const IMAGES: [&str; 3] = ["recovery.img", "init_boot.img", "build-manifest.xml"];
 
+/// A ROM zip name that stays inside artifacts\lineage: it is joined to that folder, so no separators.
+fn is_rom_name(n: &str) -> bool {
+    n.starts_with("lineage-") && n.ends_with("-signed.zip") && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
 /// Picks the newest build (or the one dated `date`, yyyyMMdd) from `/api/v2/devices/<device>/builds`.
 pub fn pick_release(builds: &Value, date: &str) -> Result<Release, String> {
     let file = |f: &Value| {
@@ -162,7 +167,7 @@ pub fn pick_release(builds: &Value, date: &str) -> Result<Release, String> {
     for b in list {
         let files = b["files"].as_array().map(Vec::as_slice).unwrap_or_default();
         let Some(rom) = files.iter().find(|f| {
-            f["filename"].as_str().is_some_and(|n| n.starts_with("lineage-") && n.ends_with("-signed.zip") && (date.is_empty() || n.contains(&needle)))
+            f["filename"].as_str().is_some_and(|n| is_rom_name(n) && (date.is_empty() || n.contains(&needle)))
         }) else {
             continue;
         };
@@ -359,6 +364,13 @@ pub fn newest_patched(listing: &str, pushed_at: u64) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rom_names_cannot_leave_their_folder() {
+        assert!(is_rom_name("lineage-23.0-20261201-nightly-dodge-signed.zip"));
+        assert!(!is_rom_name("lineage-23.0-20261201-/../../x-signed.zip"));
+        assert!(!is_rom_name("lineage-23.0-20261201-..\\x-signed.zip"));
+    }
 
     #[test]
     fn build_date_must_be_eight_digits() {

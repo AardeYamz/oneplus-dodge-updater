@@ -299,6 +299,9 @@ impl Toolbox {
     }
 
     pub(crate) fn reboot(&self, to: &str) -> R<String> {
+        if !matches!(to, "system" | "bootloader" | "recovery" | "sideload" | "sideload-auto-reboot") {
+            return Err(format!("'{to}' is not a reboot target."));
+        }
         let args: Vec<&str> = if to == "system" { vec!["reboot"] } else { vec!["reboot", to] };
         if self.device_state() == "fastboot" { must(self.fastboot(&args, false))? } else { must(self.adb(&args, false))? };
         Ok(format!("Rebooting to {to}."))

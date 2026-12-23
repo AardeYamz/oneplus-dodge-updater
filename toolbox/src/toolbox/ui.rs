@@ -6,7 +6,7 @@ use std::{
     borrow::Cow,
     fs,
     io::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Once,
 };
@@ -77,7 +77,12 @@ impl Toolbox {
         let root = PathBuf::from(self.s("root"));
         let script = root.join("scripts").join("update-lineage.ps1");
         let mut c = Command::new("cmd.exe");
-        c.args(["/c", "start", "powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-File"]).arg(script);
+        // Bypass: the script is a local, unsigned file, which the default execution policy refuses to run.
+        // The path is always quoted: cmd.exe would otherwise read a `&`, `|` or `^` in it as part of the command line.
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::raw_arg(&mut c, script_command(&script));
+        #[cfg(not(windows))]
+        c.arg(script_command(&script));
         c.current_dir(&root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut c, DETACHED_PROCESS);
@@ -85,9 +90,19 @@ impl Toolbox {
     }
 }
 
+/// The cmd.exe arguments that open `script` in a new PowerShell window. A Windows path cannot contain `"`.
+fn script_command(script: &Path) -> String {
+    format!("/d /c start \"\" powershell -NoExit -ExecutionPolicy Bypass -File \"{}\"", script.display())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_script_path_is_quoted_for_cmd() {
+        assert!(script_command(Path::new("C:\\a&b\\s.ps1")).ends_with("-File \"C:\\a&b\\s.ps1\""));
+    }
 
     #[test]
     fn stamps_every_line_but_command_output() {

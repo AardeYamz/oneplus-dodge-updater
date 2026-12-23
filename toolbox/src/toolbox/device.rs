@@ -3,6 +3,9 @@ use crate::parse;
 use crate::toolbox::proc::must;
 use crate::toolbox::Toolbox;
 use crate::util::R;
+use std::time::{Duration, Instant};
+
+const BOOT_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
 impl Toolbox {
     // --- Device state ---
@@ -43,13 +46,15 @@ impl Toolbox {
         }
         self.wait_for("device", 900)?;
         self.log("Waiting for boot to complete...", "info");
-        loop {
+        let started = Instant::now();
+        while started.elapsed() < BOOT_TIMEOUT {
             self.check_cancel()?;
             if self.adb(&["shell", "getprop", "sys.boot_completed"], true).out.trim() == "1" {
                 return Ok(());
             }
             self.sleep(5000);
         }
+        Err("The phone did not finish booting within 20 minutes. Check its screen, then run this step again.".into())
     }
 
     pub(crate) fn prop(&self, name: &str) -> String {
