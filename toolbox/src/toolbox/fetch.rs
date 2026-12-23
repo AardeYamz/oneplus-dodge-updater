@@ -159,6 +159,13 @@ pub fn unzip(zip: &Path, dest: &Path, cancelled: impl Fn() -> R<()>) -> R<()> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn free_space_reads_an_existing_folder() {
+        assert!(free_space(Path::new(".")).is_some_and(|n| n > 0));
+        assert_eq!(free_space(Path::new("no-such-folder-here")), None);
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn free_space_is_unknown_off_windows() {
