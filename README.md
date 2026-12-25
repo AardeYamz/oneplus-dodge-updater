@@ -45,8 +45,8 @@ docs/               update flow, audit findings
 
 ## Related repos
 
-| Repo | Role |
-|---|---|
+| Repo                                                            | Role                |
+| --------------------------------------------------------------- | ------------------- |
 | [infra-workflows](https://github.com/AardeYamz/infra-workflows) | shared CI workflows |
 
 ## Commands
@@ -68,13 +68,13 @@ Never run `fastboot -w`, `fastboot erase userdata` or "Format data" unless you m
 
 ## How it is built
 
-| Workflow | What it does | Keys |
-|---|---|---|
-| `ci.yml` | shared lint, CodeQL and dependency review | none |
-| `build.yml` | tests and builds the Toolbox for Windows and Linux, kept as artifacts | none |
-| `release.yml` | publishes a release with the Windows exe for each new version | none (`GITHUB_TOKEN`) |
-| `dependabot-auto-merge.yml` | merges Dependabot PRs that pass | none (`GITHUB_TOKEN`) |
-| `retry.yml` | re-runs a job lost with its runner, through the shared `retry-failed` | none |
+| Workflow                    | What it does                                                          | Keys                  |
+| --------------------------- | --------------------------------------------------------------------- | --------------------- |
+| `ci.yml`                    | shared lint, CodeQL and dependency review                             | none                  |
+| `build.yml`                 | tests and builds the Toolbox for Windows and Linux, kept as artifacts | none                  |
+| `release.yml`               | publishes a release with the Windows exe for each new version         | none (`GITHUB_TOKEN`) |
+| `dependabot-auto-merge.yml` | merges Dependabot PRs that pass                                       | none (`GITHUB_TOKEN`) |
+| `retry.yml`                 | re-runs a job lost with its runner, through the shared `retry-failed` | none                  |
 
 Shared workflows come from [infra-workflows](https://github.com/AardeYamz/infra-workflows), pinned by SHA. Jobs run on GitHub-hosted runners (the Linux build can use a self-hosted one).
 

@@ -49,14 +49,18 @@ jobs:
         include:
           - { name: windows, os: windows-latest, exe: dodge-toolbox.exe }
           # Linux uses the home runner when the RUNNER variable is set (yl-home); the Windows job needs windows-latest.
-          - { name: linux, os: "${{ vars.RUNNER || 'ubuntu-latest' }}", exe: dodge-toolbox }
+          - {
+              name: linux,
+              os: "${{ vars.RUNNER || 'ubuntu-latest' }}",
+              exe: dodge-toolbox,
+            }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2   # the version check compares the PR's merge commit with its base
+          fetch-depth: 2 # the version check compares the PR's merge commit with its base
       - name: Install Tauri system libraries
         if: runner.os == 'Linux' && !vars.RUNNER
         run: |
@@ -89,7 +93,7 @@ jobs:
         run: cargo build --manifest-path toolbox/Cargo.toml --profile fast --locked
       # The script helpers run against stub adb/fastboot; PowerShell 7 on both OSes, Windows PowerShell 5.1 as well on Windows.
       - name: Test script helpers (PowerShell 7)
-        if: runner.os == 'Windows' || !vars.RUNNER   # the home runner image has no pwsh
+        if: runner.os == 'Windows' || !vars.RUNNER # the home runner image has no pwsh
         shell: pwsh
         run: ./scripts/test-helpers.ps1
       - name: Test script helpers (Windows PowerShell 5.1)
@@ -106,7 +110,7 @@ jobs:
       # required check. The Version workflow commits the bump.
       - name: Check the version was bumped
         if: runner.os == 'Linux' && github.event_name == 'pull_request'
-        uses: AardeYamz/infra-workflows/version-bump-cargo@2758fff932ee5e04f8ac868aec49c601a3d95511 # v1.25.49
+        uses: AardeYamz/infra-workflows/version-bump-cargo@c99cdbb8e9c43c0b5c3030d56dac72f0f99b401e # v1.26.0
         with:
           mode: check
           manifest: toolbox/Cargo.toml
