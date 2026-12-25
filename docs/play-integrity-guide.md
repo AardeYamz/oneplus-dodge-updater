@@ -16,12 +16,12 @@ Passes MEETS_BASIC_INTEGRITY. Reliable until the keybox expires (see the warning
 
 ### Prerequisites — Download These Files
 
-| Module | Version | Source |
-|--------|---------|--------|
-| NeoZygisk | v2.4 | https://github.com/JingMatrix/NeoZygisk/releases |
-| TrickyStore-OSS | v3.1.0 | https://github.com/beakthoven/TrickyStoreOSS/releases |
-| PlayIntegrityFork (optional) | v19 | https://github.com/osm0sis/PlayIntegrityFork/releases/latest |
-| keybox.xml | unrevoked, not expired | your own source |
+| Module                       | Version                | Source                                                       |
+| ---------------------------- | ---------------------- | ------------------------------------------------------------ |
+| NeoZygisk                    | v2.4                   | https://github.com/JingMatrix/NeoZygisk/releases             |
+| TrickyStore-OSS              | v3.1.0                 | https://github.com/beakthoven/TrickyStoreOSS/releases        |
+| PlayIntegrityFork (optional) | v19                    | https://github.com/osm0sis/PlayIntegrityFork/releases/latest |
+| keybox.xml                   | unrevoked, not expired | your own source                                              |
 
 Also install a **standard-API checker** on the device (kblack "Play Integrity Check"). SPIC is optional and only shows the classic API.
 
@@ -142,34 +142,34 @@ Attempts MEETS_DEVICE_INTEGRITY and MEETS_STRONG_INTEGRITY. Depends on unrevoked
 
 **All paths need:**
 
-| Module | Version | Source |
-|--------|---------|--------|
-| NeoZygisk | v2.4 | https://github.com/JingMatrix/NeoZygisk/releases |
-| HMA-OSS | latest | https://github.com/frknkrc44/HMA-OSS/releases |
+| Module    | Version | Source                                           |
+| --------- | ------- | ------------------------------------------------ |
+| NeoZygisk | v2.4    | https://github.com/JingMatrix/NeoZygisk/releases |
+| HMA-OSS   | latest  | https://github.com/frknkrc44/HMA-OSS/releases    |
 
 **Option A — TrickyStore-OSS path (recommended):**
 
-| Module | Version | Source |
-|--------|---------|--------|
-| TrickyStore-OSS | v3.1.0 | https://github.com/beakthoven/TrickyStoreOSS/releases |
-| Tricky Addon (KOWX712) | v4.4 | https://github.com/KOWX712/Tricky-Addon-Update-Target-List/releases |
-| PlayIntegrityFork | v19 | https://github.com/osm0sis/PlayIntegrityFork/releases/latest |
+| Module                 | Version | Source                                                              |
+| ---------------------- | ------- | ------------------------------------------------------------------- |
+| TrickyStore-OSS        | v3.1.0  | https://github.com/beakthoven/TrickyStoreOSS/releases               |
+| Tricky Addon (KOWX712) | v4.4    | https://github.com/KOWX712/Tricky-Addon-Update-Target-List/releases |
+| PlayIntegrityFork      | v19     | https://github.com/osm0sis/PlayIntegrityFork/releases/latest        |
 
 Do **not** use the Enginex0 `tricky-addon-enhanced` fork (v5.53.1): KernelSU Next's own safety check blocks it ("Possible bootloop | Break other modules | Signs of ai-generated code"), and the volume-down confirmation times out. KOWX712's v4.4 installs cleanly.
 
 **Option B — TEESimulator path:**
 
-| Module | Version | Source |
-|--------|---------|--------|
-| TEESimulator-RS | latest | https://github.com/Enginex0/TEESimulator-RS/releases |
-| PIF Inject | v4.9 | https://github.com/KOWX712/PlayIntegrityFix/releases |
+| Module          | Version | Source                                               |
+| --------------- | ------- | ---------------------------------------------------- |
+| TEESimulator-RS | latest  | https://github.com/Enginex0/TEESimulator-RS/releases |
+| PIF Inject      | v4.9    | https://github.com/KOWX712/PlayIntegrityFix/releases |
 
 Or use **AlwaysStrong** (bundles TEESimulator-RS + PIF into one module) as a convenience alternative.
 
 **Optional — unified management:**
 
-| Module | Source |
-|--------|--------|
+| Module  | Source                                     |
+| ------- | ------------------------------------------ |
 | Specter | https://github.com/dpejoh/specter/releases |
 
 Specter can manage keybox fetching and fingerprint updates via its WebUI. If you install Specter, it replaces the need for TrickyStore Addon's WebUI.
@@ -187,6 +187,7 @@ adb reboot
 **Round 2 — Attestation + PIF (choose Option A or B):**
 
 Option A:
+
 ```bash
 adb push TrickyStoreOSS-v3.1.0.zip /sdcard/
 adb push TrickyAddon-KOWX712-v4.4.zip /sdcard/
@@ -200,6 +201,7 @@ reboot
 ```
 
 Option B:
+
 ```bash
 adb push TEESimulator-RS.zip /sdcard/
 adb push PlayIntegrityFix-Inject.zip /sdcard/
@@ -260,13 +262,13 @@ Reboot, avoid opening Google apps, then test with SPIC.
 
 Only needed if specific apps detect root beyond what NeoZygisk + PIF handle — typically enterprise MDM apps (Company Portal), certain banking apps, or apps that check USB debugging, VBMeta status, etc.
 
-| Module | Purpose | Source |
-|--------|---------|--------|
-| Vector | LSPosed fork (maintained by JingMatrix, same dev as NeoZygisk) — needed for Xposed modules | https://github.com/JingMatrix/Vector/releases |
-| IsolPolicy | SELinux policy isolation for hiding — requires Vector | Search GitHub |
-| FuseHide | Additional filesystem hiding layer | Search GitHub |
-| VBMeta Disguiser | Hides unlocked VBMeta status | Search GitHub |
-| DuckUSB / SettingsFirewall | Hides USB debugging and developer settings status | Search GitHub |
+| Module                     | Purpose                                                                                    | Source                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Vector                     | LSPosed fork (maintained by JingMatrix, same dev as NeoZygisk) — needed for Xposed modules | https://github.com/JingMatrix/Vector/releases |
+| IsolPolicy                 | SELinux policy isolation for hiding — requires Vector                                      | Search GitHub                                 |
+| FuseHide                   | Additional filesystem hiding layer                                                         | Search GitHub                                 |
+| VBMeta Disguiser           | Hides unlocked VBMeta status                                                               | Search GitHub                                 |
+| DuckUSB / SettingsFirewall | Hides USB debugging and developer settings status                                          | Search GitHub                                 |
 
 Install these only if you have a specific app that fails despite Stacks 1 or 2 passing.
 
@@ -333,14 +335,14 @@ Intune is significantly harder to fool than consumer apps like banking apps or G
 
 **Minimum viable setup** (Stack 2 + extras):
 
-| Module | Purpose |
-|--------|---------|
+| Module                              | Purpose                                                               |
+| ----------------------------------- | --------------------------------------------------------------------- |
 | KernelSU Next **with SUSFS kernel** | SUSFS avoids Magisk "magic mount" detection that trips Company Portal |
-| NeoZygisk v2.4 | Zygisk + DenyList hiding |
-| TrickyStore-OSS + valid keybox | Pass MEETS_DEVICE_INTEGRITY (Authenticator's minimum) |
-| PlayIntegrityFork v19 | Fingerprint spoofing |
-| HMA-OSS | Hide root packages from Microsoft apps |
-| Vector (LSPosed fork) | Required by HMA-OSS for Xposed hooks |
+| NeoZygisk v2.4                      | Zygisk + DenyList hiding                                              |
+| TrickyStore-OSS + valid keybox      | Pass MEETS_DEVICE_INTEGRITY (Authenticator's minimum)                 |
+| PlayIntegrityFork v19               | Fingerprint spoofing                                                  |
+| HMA-OSS                             | Hide root packages from Microsoft apps                                |
+| Vector (LSPosed fork)               | Required by HMA-OSS for Xposed hooks                                  |
 
 **SUSFS is critical for Intune** — multiple XDA/Reddit reports confirm KernelSU Next + SUSFS passes where Magisk fails, because Company Portal specifically detects Magisk's magic mount overlay.
 

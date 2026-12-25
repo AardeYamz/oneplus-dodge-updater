@@ -11,20 +11,20 @@ and useful. A full web installer is possible, and weaker than the app.
 
 ## What the Toolbox does, and what each part needs
 
-| Step | Needs | Browser can do it? |
-| --- | --- | --- |
-| Status (build, kernel, slot, adb version) | USB, `adb` | Yes, over WebUSB |
-| Pick the build | HTTP to the LineageOS API | Yes, the API allows any origin (checked below) |
-| Download and verify | 3.19 GB over HTTP, disk, SHA-256 | Partly. No CORS on the mirrors, so a page cannot read the bytes |
-| Extract OrangeFox | Unzip a file on disk | Yes, with a zip library |
-| Flash LineageOS Recovery | `fastboot flash recovery` | Yes |
-| Sideload the ROM | `adb sideload` of 3.19 GB | Yes, but the slowest and most fragile part |
-| Switch slot, sideload GApps | A phone tap, then `adb sideload` | Yes, with a page prompt for the tap |
-| First boot | `getprop sys.boot_completed` in a loop | Yes |
-| Flash OrangeFox | `fastboot flash recovery` | Yes |
-| Patch `init_boot` | A person using the KernelSU-Next app | **No.** No page can run another app's UI |
-| Pull, check and flash the patched image | `adb pull`, then `fastboot flash init_boot` | Pull: not in the LineageOS tool. Flash: yes |
-| Timings, session log, settings file | Local files | Only in a folder the user picks, Chromium only |
+| Step                                      | Needs                                       | Browser can do it?                                              |
+| ----------------------------------------- | ------------------------------------------- | --------------------------------------------------------------- |
+| Status (build, kernel, slot, adb version) | USB, `adb`                                  | Yes, over WebUSB                                                |
+| Pick the build                            | HTTP to the LineageOS API                   | Yes, the API allows any origin (checked below)                  |
+| Download and verify                       | 3.19 GB over HTTP, disk, SHA-256            | Partly. No CORS on the mirrors, so a page cannot read the bytes |
+| Extract OrangeFox                         | Unzip a file on disk                        | Yes, with a zip library                                         |
+| Flash LineageOS Recovery                  | `fastboot flash recovery`                   | Yes                                                             |
+| Sideload the ROM                          | `adb sideload` of 3.19 GB                   | Yes, but the slowest and most fragile part                      |
+| Switch slot, sideload GApps               | A phone tap, then `adb sideload`            | Yes, with a page prompt for the tap                             |
+| First boot                                | `getprop sys.boot_completed` in a loop      | Yes                                                             |
+| Flash OrangeFox                           | `fastboot flash recovery`                   | Yes                                                             |
+| Patch `init_boot`                         | A person using the KernelSU-Next app        | **No.** No page can run another app's UI                        |
+| Pull, check and flash the patched image   | `adb pull`, then `fastboot flash init_boot` | Pull: not in the LineageOS tool. Flash: yes                     |
+| Timings, session log, settings file       | Local files                                 | Only in a folder the user picks, Chromium only                  |
 
 ## What was checked
 
@@ -104,15 +104,15 @@ the existing `ui/` talks to it over HTTP and events instead of Tauri IPC.
 Reject. The phone would have to be plugged into our server, or the user's machine would run our remote code with USB
 access. Both are worse than any option above, and the second is a security hole by design.
 
-| | A. Guide | B. Web installer | C. Local agent |
-| --- | --- | --- | --- |
-| Install needed | none | none | the agent |
-| Browsers | all | Chromium only | all |
-| One-device guard | n/a | **lost** | kept |
-| KernelSU step | described | described | runs as today |
-| Serve 3 GB | link only | via the OS, or a folder the user picks | as today |
-| Effort | small | large | medium |
-| Worst failure | a wrong link | a flash on the wrong phone | a local port left open |
+|                  | A. Guide     | B. Web installer                       | C. Local agent         |
+| ---------------- | ------------ | -------------------------------------- | ---------------------- |
+| Install needed   | none         | none                                   | the agent              |
+| Browsers         | all          | Chromium only                          | all                    |
+| One-device guard | n/a          | **lost**                               | kept                   |
+| KernelSU step    | described    | described                              | runs as today          |
+| Serve 3 GB       | link only    | via the OS, or a folder the user picks | as today               |
+| Effort           | small        | large                                  | medium                 |
+| Worst failure    | a wrong link | a flash on the wrong phone             | a local port left open |
 
 ## Recommendation
 
