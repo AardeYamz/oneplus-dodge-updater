@@ -4,153 +4,60 @@ const tb = window.toolbox;
 
 // Mirrors scripts/update-lineage.ps1 / the "Manual flash" steps in docs/update-flow.md. `tap` is shown before running; `confirm` asks first; `pause` stops the autorun for a prompt before the step.
 const STEPS = [
-  {
-    id: "pickBuild",
-    title: "Pick the build",
-    desc: "Pick a nightly the LineageOS API lists, or choose a zip you already downloaded. Then press Run.",
-    picker: true,
-  },
-  {
-    id: "download",
-    title: "Download and verify",
-    desc: "ROM zip, recovery.img, init_boot.img and build-manifest.xml, each SHA-256 checked. Keeps files you already have if they match.",
-  },
-  {
-    id: "extractFox",
-    title: "Extract OrangeFox",
-    desc: "Unzips the OrangeFox zip to artifacts\\fox-extract\\ and checks recovery.img is 104857600 bytes.",
-  },
-  {
-    id: "flashLineageRecovery",
-    title: "Flash LineageOS Recovery",
-    desc: "adb reboot bootloader → fastboot flash recovery → reboot to recovery.",
-    confirm: "Reboot to the bootloader and flash LineageOS Recovery?",
-  },
-  {
-    id: "sideloadRom",
-    title: "Sideload LineageOS",
-    desc: 'Stopping near 47% with "Total xfer: 1.00x" is normal.',
-    tap: "On the phone: Apply update → Apply from ADB.",
-  },
-  {
-    id: "sideloadGapps",
-    title: "Switch slot, sideload MindTheGapps",
-    desc: "Do not reboot to system before this.",
-    tap: 'On the phone: Advanced → Reboot to recovery, then Apply update → Apply from ADB. Make sure the slot switch really happened: a "sideload" state can be the old session.',
-    confirm:
-      "Did the phone reboot to recovery (slot switch) and is it on Apply from ADB again?",
-  },
-  {
-    id: "waitBoot",
-    title: "First boot",
-    desc: "Waits for sys.boot_completed. The first boot can take several minutes.",
-    tap: "On the phone: Reboot system now.",
-  },
-  {
-    id: "flashFox",
-    title: "Flash OrangeFox",
-    desc: "Replaces LineageOS Recovery with OrangeFox. Keeps data.",
-    confirm: "Reboot to the bootloader and flash OrangeFox recovery?",
-  },
-  {
-    id: "pushInitBoot",
-    title: "Push init_boot for KernelSU-Next",
-    desc: "Copies the new build's init_boot.img to /sdcard/Download.",
-    pause:
-      "The phone is still doing its first boot after OrangeFox. Wait for it to finish, then unlock it: storage stays unavailable while it is locked and the push fails.",
-  },
-  {
-    id: "pullAndFlashKsu",
-    title: "Pull, check and flash the patched init_boot",
-    desc: "Checks vermagic matches the KMI before flashing.",
-    tap: "In KernelSU-Next: Install → Select and patch a file → the pushed init_boot. Set the KMI manually (android15-6.6); the auto pick is wrong.",
-    confirm: "Patched with the right KMI? Flash it to init_boot?",
-  },
-  {
-    id: "backupBoot",
-    title: "Back up boot",
-    desc: "Pulls the live boot + init_boot partitions (needs root) to artifacts\\susfs\\backup\\. Keeps the existing backup if the phone already runs a SUSFS kernel.",
-    pause:
-      "Root is needed from here on: unlock the phone and, in KernelSU-Next, allow superuser for Shell.",
-  },
-  {
-    id: "buildSusfs",
-    title: "Build SUSFS boot.img",
-    desc: "Downloads the KernelSU-Next + SUSFS kernel built for the running kernel commit (hot-YUser/OP13_AOSP_KernelSU_SUSFS), checks its SHA-256, repacks it into the backed-up boot with magiskboot (needs root) and sets it in Settings. Flashes nothing.",
-  },
-  {
-    id: "flashSusfs",
-    title: "Flash SUSFS boot",
-    desc: "Verifies the SUSFS boot.img (susfs marker + KMI), then flashes it to the active boot slot and restores this build's stock init_boot. Re-run after every update, which overwrites boot.",
-    confirm:
-      "Reboot to the bootloader and flash the SUSFS boot.img (plus stock init_boot)?",
-  },
-  {
-    id: "susfsCheck",
-    title: "Check SUSFS",
-    desc: "Reports susfs state, kernel, the KSU-Next manager version and whether modules are mounted. Warns if susfs is gone after an OTA, or the manager app is older than the kernel's API.",
-  },
+  { id: 'pickBuild', title: 'Pick the build', desc: 'Pick a nightly the LineageOS API lists, or choose a zip you already downloaded. Then press Run.', picker: true },
+  { id: 'download', title: 'Download and verify', desc: 'ROM zip, recovery.img, init_boot.img and build-manifest.xml, each SHA-256 checked. Keeps files you already have if they match.' },
+  { id: 'extractFox', title: 'Extract OrangeFox', desc: 'Unzips the OrangeFox zip to artifacts\\fox-extract\\ and checks recovery.img is 104857600 bytes.' },
+  { id: 'flashLineageRecovery', title: 'Flash LineageOS Recovery', desc: 'adb reboot bootloader → fastboot flash recovery → reboot to recovery.', confirm: 'Reboot to the bootloader and flash LineageOS Recovery?' },
+  { id: 'sideloadRom', title: 'Sideload LineageOS', desc: 'Stopping near 47% with "Total xfer: 1.00x" is normal.', tap: 'On the phone: Apply update → Apply from ADB.' },
+  { id: 'sideloadGapps', title: 'Switch slot, sideload MindTheGapps', desc: 'Do not reboot to system before this.', tap: 'On the phone: Advanced → Reboot to recovery, then Apply update → Apply from ADB. Make sure the slot switch really happened: a "sideload" state can be the old session.', confirm: 'Did the phone reboot to recovery (slot switch) and is it on Apply from ADB again?' },
+  { id: 'waitBoot', title: 'First boot', desc: 'Waits for sys.boot_completed. The first boot can take several minutes.', tap: 'On the phone: Reboot system now.' },
+  { id: 'flashFox', title: 'Flash OrangeFox', desc: 'Replaces LineageOS Recovery with OrangeFox. Keeps data.', confirm: 'Reboot to the bootloader and flash OrangeFox recovery?' },
+  { id: 'pushInitBoot', title: 'Push init_boot for KernelSU-Next', desc: 'Copies the new build\'s init_boot.img to /sdcard/Download.', pause: 'The phone is still doing its first boot after OrangeFox. Wait for it to finish, then unlock it: storage stays unavailable while it is locked and the push fails.' },
+  { id: 'pullAndFlashKsu', title: 'Pull, check and flash the patched init_boot', desc: 'Checks vermagic matches the KMI before flashing.', tap: 'In KernelSU-Next: Install → Select and patch a file → the pushed init_boot. Set the KMI manually (android15-6.6); the auto pick is wrong.', confirm: 'Patched with the right KMI? Flash it to init_boot?' },
+  { id: 'backupBoot', title: 'Back up boot', desc: 'Pulls the live boot + init_boot partitions (needs root) to artifacts\\susfs\\backup\\. Keeps the existing backup if the phone already runs a SUSFS kernel.', pause: 'Root is needed from here on: unlock the phone and, in KernelSU-Next, allow superuser for Shell.' },
+  { id: 'buildSusfs', title: 'Build SUSFS boot.img', desc: 'Downloads the KernelSU-Next + SUSFS kernel built for the running kernel commit (hot-YUser/OP13_AOSP_KernelSU_SUSFS), checks its SHA-256, repacks it into the backed-up boot with magiskboot (needs root) and sets it in Settings. Flashes nothing.' },
+  { id: 'flashSusfs', title: 'Flash SUSFS boot', desc: 'Verifies the SUSFS boot.img (susfs marker + KMI), then flashes it to the active boot slot and restores this build\'s stock init_boot. Re-run after every update, which overwrites boot.', confirm: 'Reboot to the bootloader and flash the SUSFS boot.img (plus stock init_boot)?' },
+  { id: 'susfsCheck', title: 'Check SUSFS', desc: 'Reports susfs state, kernel, the KSU-Next manager version and whether modules are mounted. Warns if susfs is gone after an OTA, or the manager app is older than the kernel\'s API.' },
 ];
 
 // Advanced: undo the SUSFS kernel swap. Not part of the main flow or Autorun.
 const ADVANCED_STEPS = [
-  {
-    id: "rollbackSusfs",
-    title: "Roll back to backup",
-    desc: 'Restores the boot + init_boot saved by "Back up boot".',
-    confirm:
-      "Reboot to the bootloader and restore the backed-up boot + init_boot?",
-  },
+  { id: 'rollbackSusfs', title: 'Roll back to backup', desc: 'Restores the boot + init_boot saved by "Back up boot".', confirm: 'Reboot to the bootloader and restore the backed-up boot + init_boot?' },
 ];
 
 const SETTINGS = [
-  ["dataRoot", "Data folder (holds artifacts\\ and platform-tools\\)", true],
-  ["root", "App folder (holds scripts\\)", true],
-  ["platformTools", "platform-tools folder (adb.exe / fastboot.exe)", true],
-  ["gapps", "MindTheGapps zip", false],
-  ["foxZip", "OrangeFox zip", false],
-  [
-    "susfsBoot",
-    "SUSFS boot.img (KernelSU-Next + SUSFS kernel for this build)",
-    false,
-  ],
-  ["device", "Device codename", null],
-  ["kmi", "KernelSU KMI", null],
-  [
-    "dryRun",
-    "Dry run: print adb/fastboot commands instead of running them",
-    null,
-  ],
+  ['dataRoot', 'Data folder (holds artifacts\\ and platform-tools\\)', true],
+  ['root', 'App folder (holds scripts\\)', true],
+  ['platformTools', 'platform-tools folder (adb.exe / fastboot.exe)', true],
+  ['gapps', 'MindTheGapps zip', false],
+  ['foxZip', 'OrangeFox zip', false],
+  ['susfsBoot', 'SUSFS boot.img (KernelSU-Next + SUSFS kernel for this build)', false],
+  ['device', 'Device codename', null],
+  ['kmi', 'KernelSU KMI', null],
+  ['dryRun', 'Dry run: print adb/fastboot commands instead of running them', null],
 ];
 
 // Themed replacement for window.confirm(): resolves true on OK, false on Cancel/Esc.
-function ask(
-  title,
-  body,
-  { ok = "OK", cancel = "Cancel", cls = "", focusCancel = false } = {},
-) {
+function ask(title, body, { ok = 'OK', cancel = 'Cancel', cls = '', focusCancel = false } = {}) {
   return new Promise((resolve) => {
-    const dlg = document.createElement("dialog");
+    const dlg = document.createElement('dialog');
     dlg.className = `ask ${cls}`;
-    const h = document.createElement("h3");
+    const h = document.createElement('h3');
     h.textContent = title;
-    const p = document.createElement("p");
+    const p = document.createElement('p');
     p.textContent = body;
-    const row = document.createElement("div");
-    row.className = "row";
-    const yes = document.createElement("button");
-    yes.className = "primary";
+    const row = document.createElement('div');
+    row.className = 'row';
+    const yes = document.createElement('button');
+    yes.className = 'primary';
     yes.textContent = ok;
-    const no = document.createElement("button");
+    const no = document.createElement('button');
     no.textContent = cancel;
     row.append(yes, no);
     dlg.append(h, p, row);
-    yes.onclick = () => dlg.close("ok");
-    no.onclick = () => dlg.close("cancel");
-    dlg.onclose = () => {
-      dlg.remove();
-      resolve(dlg.returnValue === "ok");
-    };
+    yes.onclick = () => dlg.close('ok');
+    no.onclick = () => dlg.close('cancel');
+    dlg.onclose = () => { dlg.remove(); resolve(dlg.returnValue === 'ok'); };
     document.body.append(dlg);
     dlg.showModal();
     (focusCancel ? no : yes).focus();
@@ -161,11 +68,11 @@ let busy = false;
 const runners = [];
 
 function log({ text, kind }) {
-  const span = document.createElement("span");
+  const span = document.createElement('span');
   span.className = kind;
-  span.textContent = text.endsWith("\n") ? text : text + "\n";
-  $("log").append(span);
-  $("log").scrollTop = $("log").scrollHeight;
+  span.textContent = text.endsWith('\n') ? text : text + '\n';
+  $('log').append(span);
+  $('log').scrollTop = $('log').scrollHeight;
 }
 
 // For the page's own lines; the Rust side stamps its lines the same way.
@@ -179,18 +86,11 @@ function startTimer() {
   const started = Date.now();
   const show = () => {
     const s = Math.floor((Date.now() - started) / 1000);
-    const text = [
-      s >= 3600 && Math.floor(s / 3600),
-      Math.floor(s / 60) % 60,
-      s % 60,
-    ]
-      .filter((n) => n !== false)
-      .map((n) => String(n).padStart(2, "0"))
-      .join(":");
-    $("timer").textContent = "⏱ " + text;
+    const text = [s >= 3600 && Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].filter((n) => n !== false).map((n) => String(n).padStart(2, '0')).join(':');
+    $('timer').textContent = '⏱ ' + text;
     return text;
   };
-  $("timer").hidden = false;
+  $('timer').hidden = false;
   show();
   const id = setInterval(show, 500);
   return () => {
@@ -201,24 +101,20 @@ function startTimer() {
 
 function setBusy(on) {
   busy = on;
-  document
-    .querySelectorAll(
-      "button:not(#cancel):not(#clear):not([data-yl-theme-toggle])",
-    )
-    .forEach((b) => (b.disabled = on));
-  $("cancel").disabled = !on;
+  document.querySelectorAll('button:not(#cancel):not(#clear):not([data-yl-theme-toggle])').forEach((b) => (b.disabled = on));
+  $('cancel').disabled = !on;
 }
 
 async function call(name, args, li) {
   if (busy) return null;
   setBusy(true);
-  li?.classList.remove("done", "failed");
-  li?.classList.add("active");
+  li?.classList.remove('done', 'failed');
+  li?.classList.add('active');
   const stop = autorunning ? null : startTimer();
   const r = await tb.step(name, args);
   stop?.();
-  li?.classList.remove("active");
-  li?.classList.add(r.ok ? "done" : "failed");
+  li?.classList.remove('active');
+  li?.classList.add(r.ok ? 'done' : 'failed');
   setBusy(false);
   refresh();
   return r;
@@ -226,101 +122,82 @@ async function call(name, args, li) {
 
 function renderSteps() {
   for (const s of STEPS) {
-    const li = document.createElement("li");
-    li.className = "step";
+    const li = document.createElement('li');
+    li.className = 'step';
     li.innerHTML = `<h3><span></span><button class="primary">Run</button></h3><p></p>`;
-    li.querySelector("span").textContent = s.title;
-    li.querySelector("p").textContent = s.desc;
+    li.querySelector('span').textContent = s.title;
+    li.querySelector('p').textContent = s.desc;
     if (s.tap) {
-      const tap = document.createElement("div");
-      tap.className = "tap";
-      tap.textContent = "📱 " + s.tap;
+      const tap = document.createElement('div');
+      tap.className = 'tap';
+      tap.textContent = '📱 ' + s.tap;
       li.append(tap);
     }
     if (s.picker) li.append(buildPicker());
-    const result = document.createElement("div");
-    result.className = "result";
-    result.setAttribute("role", "status"); // a screen reader reads the outcome once
+    const result = document.createElement('div');
+    result.className = 'result';
+    result.setAttribute('role', 'status'); // a screen reader reads the outcome once
     li.append(result);
 
     const run = async () => {
       if (s.confirm && !(await ask(s.title, s.confirm))) return false;
       const r = await call(s.id, s.picker ? pickedBuild() : {}, li);
       if (!r) return false;
-      if (!r.ok) {
-        result.textContent = "✖ " + r.error;
-        return false;
-      }
-      result.textContent =
-        typeof r.result === "string"
-          ? r.result
-          : s.id === "susfsCheck"
-            ? describeSusfs(r.result)
-            : describeBuild(r.result);
-      if (s.id === "pickBuild")
-        note(result.textContent, r.result.majorChange ? "err" : "ok");
+      if (!r.ok) { result.textContent = '✖ ' + r.error; return false; }
+      result.textContent = typeof r.result === 'string' ? r.result : s.id === 'susfsCheck' ? describeSusfs(r.result) : describeBuild(r.result);
+      if (s.id === 'pickBuild') note(result.textContent, r.result.majorChange ? 'err' : 'ok');
       // Already on this nightly: report false so an autorun stops here, before any flash step (as update-lineage.ps1 does).
-      return !(s.id === "pickBuild" && r.result.alreadyInstalled);
+      return !(s.id === 'pickBuild' && r.result.alreadyInstalled);
     };
-    li.querySelector("button").onclick = () => run();
+    li.querySelector('button').onclick = () => run();
     runners.push({ s, li, run });
-    $("steps").append(li);
+    $('steps').append(li);
   }
 }
 
 // Advanced steps render like the main list but stay out of `runners`, so Autorun never runs them.
 function renderAdvanced() {
   for (const s of ADVANCED_STEPS) {
-    const li = document.createElement("li");
-    li.className = "step";
+    const li = document.createElement('li');
+    li.className = 'step';
     li.innerHTML = `<h3><span></span><button class="primary">Run</button></h3><p></p>`;
-    li.querySelector("span").textContent = s.title;
-    li.querySelector("p").textContent = s.desc;
-    const result = document.createElement("div");
-    result.className = "result";
-    result.setAttribute("role", "status");
+    li.querySelector('span').textContent = s.title;
+    li.querySelector('p').textContent = s.desc;
+    const result = document.createElement('div');
+    result.className = 'result';
+    result.setAttribute('role', 'status');
     li.append(result);
-    li.querySelector("button").onclick = async () => {
+    li.querySelector('button').onclick = async () => {
       if (s.confirm && !(await ask(s.title, s.confirm))) return;
       const r = await call(s.id, {}, li);
       if (!r) return;
-      result.textContent = r.ok ? r.result : "✖ " + r.error;
+      result.textContent = r.ok ? r.result : '✖ ' + r.error;
     };
-    $("advancedSteps").append(li);
+    $('advancedSteps').append(li);
   }
 }
 
 function describeSusfs(r) {
-  const susfs = r.susfs.supported
-    ? "active" + (r.susfs.version ? " " + r.susfs.version : "")
-    : "NOT active";
-  const parts = [
-    `Kernel ${r.kernel}.`,
-    `SUSFS ${susfs}.`,
-    `Manager ${r.manager ?? "not found"}.`,
-    `Modules ${r.modules.mounted}/${r.modules.installed} mounted.`,
-  ];
-  if (r.warnings.length) parts.push("\n⚠ " + r.warnings.join("\n⚠ "));
-  return parts.join(" ");
+  const susfs = r.susfs.supported ? 'active' + (r.susfs.version ? ' ' + r.susfs.version : '') : 'NOT active';
+  const parts = [`Kernel ${r.kernel}.`, `SUSFS ${susfs}.`, `Manager ${r.manager ?? 'not found'}.`, `Modules ${r.modules.mounted}/${r.modules.installed} mounted.`];
+  if (r.warnings.length) parts.push('\n⚠ ' + r.warnings.join('\n⚠ '));
+  return parts.join(' ');
 }
 
 function buildPicker() {
-  const row = document.createElement("div");
-  row.className = "row pick";
-  const select = document.createElement("select");
-  select.id = "build";
-  select.append(new Option("Newest nightly", ""));
-  const browse = document.createElement("button");
-  browse.textContent = "Choose file…";
+  const row = document.createElement('div');
+  row.className = 'row pick';
+  const select = document.createElement('select');
+  select.id = 'build';
+  select.append(new Option('Newest nightly', ''));
+  const browse = document.createElement('button');
+  browse.textContent = 'Choose file…';
   browse.onclick = async () => {
-    const path = await tb.pick({
-      folder: false,
-      current: "artifacts\\lineage",
-    });
+    const path = await tb.pick({ folder: false, current: 'artifacts\\lineage' });
     if (!path) return;
-    select.querySelector("[data-file]")?.remove();
+    select.querySelector('[data-file]')?.remove();
     const opt = new Option(`File: ${path.split(/[\\/]/).pop()}`, path);
-    opt.dataset.file = "1";
+    opt.dataset.file = '1';
     select.append(opt);
     select.value = path;
   };
@@ -330,76 +207,49 @@ function buildPicker() {
 
 // Step 1 arguments: a hand-chosen zip is sent as `file`, a listed nightly as its date.
 function pickedBuild() {
-  const opt = $("build").selectedOptions[0];
+  const opt = $('build').selectedOptions[0];
   return opt.dataset.file ? { file: opt.value } : { build: opt.value };
 }
 
 // Fills the dropdown from the API, keeping the current choice.
 async function loadBuilds() {
-  const r = await tb.step("listBuilds");
+  const r = await tb.step('listBuilds');
   if (!r.ok) return;
-  const select = $("build");
+  const select = $('build');
   const chosen = select.value;
-  const file = select.querySelector("[data-file]");
-  select.replaceChildren(
-    new Option("Newest nightly", ""),
-    ...r.result.map(
-      (b) => new Option(`${b.date} (${(b.size / 1e9).toFixed(2)} GB)`, b.date),
-    ),
-  );
+  const file = select.querySelector('[data-file]');
+  select.replaceChildren(new Option('Newest nightly', ''), ...r.result.map((b) => new Option(`${b.date} (${(b.size / 1e9).toFixed(2)} GB)`, b.date)));
   if (file) select.append(file);
   select.value = chosen;
-  if (select.selectedIndex < 0) select.value = "";
+  if (select.selectedIndex < 0) select.value = '';
 }
 
 // Chains the steps from the chosen one. Phone taps and every `confirm` prompt (reboot, flash, slot switch) are asked at each step, autorun or not; Cancel in a prompt, a failed step or the Cancel button stops the run.
 async function autorun() {
   if (busy || autorunning) return;
-  const from = Number($("from").value);
+  const from = Number($('from').value);
   const todo = runners.slice(from);
-  const flashes = todo
-    .filter((r) => r.s.confirm)
-    .map((r) => "• " + r.s.title)
-    .join("\n");
-  if (
-    !(await ask(
-      "Autorun",
-      `Run ${todo.length} steps from "${todo[0].s.title}" to the end?\n\nThis reboots the phone and flashes:\n${flashes}\n\nYou'll be asked to confirm the phone taps and each flash or slot-switch question before its step.`,
-      { ok: "Start" },
-    ))
-  )
-    return;
-  note("--- Autorun started ---", "info");
+  const flashes = todo.filter((r) => r.s.confirm).map((r) => '• ' + r.s.title).join('\n');
+  if (!(await ask('Autorun', `Run ${todo.length} steps from "${todo[0].s.title}" to the end?\n\nThis reboots the phone and flashes:\n${flashes}\n\nYou'll be asked to confirm the phone taps and each flash or slot-switch question before its step.`, { ok: 'Start' }))) return;
+  note('--- Autorun started ---', 'info');
   const stop = startTimer();
   autorunning = true;
   try {
     for (const { s, li, run } of todo) {
-      if (
-        s.tap &&
-        !(await ask(
-          s.title,
-          `📱 ${s.tap}\n\nOK when the phone is ready, Cancel to stop the autorun.`,
-        ))
-      ) {
-        note(`Autorun stopped before "${s.title}" after ${stop()}.`, "err");
+      if (s.tap && !(await ask(s.title, `📱 ${s.tap}\n\nOK when the phone is ready, Cancel to stop the autorun.`))) {
+        note(`Autorun stopped before "${s.title}" after ${stop()}.`, 'err');
         return;
       }
-      if (
-        s.pause &&
-        !(await ask(
-          s.title,
-          `⏸ ${s.pause}\n\nOK to continue, Cancel to stop the autorun.`,
-        ))
-      ) {
-        note(`Autorun stopped before "${s.title}" after ${stop()}.`, "err");
+      if (s.pause && !(await ask(s.title, `⏸ ${s.pause}\n\nOK to continue, Cancel to stop the autorun.`))) {
+        note(`Autorun stopped before "${s.title}" after ${stop()}.`, 'err');
         return;
       }
       if (!(await run())) {
-        note(`Autorun stopped at "${s.title}" after ${stop()}.`, "err");
+        note(`Autorun stopped at "${s.title}" after ${stop()}.`, 'err');
         return;
       }
     }
-    note(`--- Autorun finished in ${stop()} ---`, "ok");
+    note(`--- Autorun finished in ${stop()} ---`, 'ok');
   } finally {
     autorunning = false;
     stop();
@@ -408,54 +258,42 @@ async function autorun() {
 
 function describeBuild(b) {
   const gb = (b.size / 1e9).toFixed(2);
-  let text = `Target ${b.filename} (${gb} GB). Installed: ${b.current || "phone not in adb"}.`;
+  let text = `Target ${b.filename} (${gb} GB). Installed: ${b.current || 'phone not in adb'}.`;
   const date = b.filename.match(/lineage-([\d.]+-\d{8})/)?.[1]; // a name this pattern does not know just loses the hint
-  if (b.current && date && b.current.includes(date))
-    text += " Already on this build.";
-  if (b.majorChange)
-    text +=
-      " ⚠ Major version change: check the wiki for a required wipe and back up first.";
+  if (b.current && date && b.current.includes(date)) text += ' Already on this build.';
+  if (b.majorChange) text += ' ⚠ Major version change: check the wiki for a required wipe and back up first.';
   return text;
 }
 
 async function refresh() {
   if (busy) return;
-  const r = await tb.step("status");
+  const r = await tb.step('status');
   if (!r.ok) return;
   const s = r.result;
-  $("state").textContent = s.state;
-  $("state").className = "pill " + s.state;
-  const bits = [
-    s.version,
-    s.kernel && "kernel " + s.kernel,
-    s.slot && "slot " + s.slot,
-    s.adbVersion,
-  ].filter(Boolean);
-  $("info").textContent = bits.join(" · ");
-  if (/1\.0\.39/.test(s.adbVersion))
-    $("info").textContent +=
-      " ⚠ old adb: set the platform-tools folder in Settings";
-  if (s.lastStep)
-    $("info").textContent +=
-      ` ⚠ the last run stopped during ${s.lastStep}; check the phone before you continue`;
+  $('state').textContent = s.state;
+  $('state').className = 'pill ' + s.state;
+  const bits = [s.version, s.kernel && 'kernel ' + s.kernel, s.slot && 'slot ' + s.slot, s.adbVersion].filter(Boolean);
+  $('info').textContent = bits.join(' · ');
+  if (/1\.0\.39/.test(s.adbVersion)) $('info').textContent += ' ⚠ old adb: set the platform-tools folder in Settings';
+  if (s.lastStep) $('info').textContent += ` ⚠ the last run stopped during ${s.lastStep}; check the phone before you continue`;
 }
 
 async function renderSettings() {
   const s = await tb.getSettings();
-  const box = $("settings");
-  box.innerHTML = "";
+  const box = $('settings');
+  box.innerHTML = '';
   for (const [key, label, folder] of SETTINGS) {
-    const l = document.createElement("label");
+    const l = document.createElement('label');
     l.textContent = label;
-    const row = document.createElement("div");
-    row.className = "row";
-    const input = document.createElement("input");
-    if (key === "dryRun") {
-      input.type = "checkbox";
-      input.checked = s[key] === "true";
-      $("dryrun").hidden = !input.checked;
+    const row = document.createElement('div');
+    row.className = 'row';
+    const input = document.createElement('input');
+    if (key === 'dryRun') {
+      input.type = 'checkbox';
+      input.checked = s[key] === 'true';
+      $('dryrun').hidden = !input.checked;
       input.onchange = () => {
-        $("dryrun").hidden = !input.checked;
+        $('dryrun').hidden = !input.checked;
         tb.setSettings({ [key]: String(input.checked) });
       };
     } else {
@@ -464,15 +302,11 @@ async function renderSettings() {
     }
     row.append(input);
     if (folder !== null) {
-      const b = document.createElement("button");
-      b.textContent = "Browse…";
+      const b = document.createElement('button');
+      b.textContent = 'Browse…';
       b.onclick = async () => {
         const p = await tb.pick({ folder, current: input.value });
-        if (p) {
-          input.value = p;
-          await tb.setSettings({ [key]: p });
-          refresh();
-        }
+        if (p) { input.value = p; await tb.setSettings({ [key]: p }); refresh(); }
       };
       row.append(b);
     }
@@ -483,132 +317,93 @@ async function renderSettings() {
 tb.onLog(log);
 // A flash or sideload that looks stuck: ask whether to stop it. `null` means it ended or moved, so the question goes away.
 tb.onStall(async (p) => {
-  const open = document.querySelector("dialog.stall");
+  const open = document.querySelector('dialog.stall');
   if (!p) return open?.close();
   if (open) return;
-  const [title, body, ok] =
-    p.kind === "sideload"
-      ? [
-          "Sideload looks stuck",
-          `No new output for ${p.secs} seconds. Waiting near 47% while the phone installs is normal, so check the phone's screen first.
+  const [title, body, ok] = p.kind === 'sideload'
+    ? ['Sideload looks stuck', `No new output for ${p.secs} seconds. Waiting near 47% while the phone installs is normal, so check the phone's screen first.
 
-Stopping it means running this step again.`,
-          "Stop the sideload",
-        ]
-      : [
-          "Flash looks stuck",
-          `The flash has been running for ${p.secs} seconds; it normally takes a few. Check the phone's screen.
+Stopping it means running this step again.`, 'Stop the sideload']
+    : ['Flash looks stuck', `The flash has been running for ${p.secs} seconds; it normally takes a few. Check the phone's screen.
 
-Stopping it can leave the partition half written: you then restart the phone into the bootloader and run the step again.`,
-          "Stop the flash",
-        ];
-  if (
-    await ask(title, body, {
-      ok,
-      cancel: "Keep waiting",
-      cls: "stall",
-      focusCancel: true,
-    })
-  )
-    tb.cancel();
+Stopping it can leave the partition half written: you then restart the phone into the bootloader and run the step again.`, 'Stop the flash'];
+  if (await ask(title, body, { ok, cancel: 'Keep waiting', cls: 'stall', focusCancel: true })) tb.cancel();
 });
 tb.onProgress((p) => {
-  $("progress").hidden = !p;
+  $('progress').hidden = !p;
   if (!p) return;
   const pct = p.total ? (p.done / p.total) * 100 : 0;
-  $("fill").style.width = pct + "%";
-  $("ptext").textContent =
-    `${p.label}  ${(p.done / 1e6).toFixed(0)} / ${p.total ? (p.total / 1e6).toFixed(0) : "?"} MB`;
+  $('fill').style.width = pct + '%';
+  $('ptext').textContent = `${p.label}  ${(p.done / 1e6).toFixed(0)} / ${p.total ? (p.total / 1e6).toFixed(0) : '?'} MB`;
 });
 
-$("refresh").onclick = () => {
+$('refresh').onclick = () => {
   refresh();
   loadBuilds();
 };
-$("autorun").onclick = autorun;
-$("latest").onclick = async () => {
-  const r = await call("pickBuild", { build: "" });
+$('autorun').onclick = autorun;
+$('latest').onclick = async () => {
+  const r = await call('pickBuild', { build: '' });
   if (r) {
-    $("build").value = "";
+    $('build').value = '';
     loadBuilds();
   }
-  if (r?.ok) note(describeBuild(r.result), r.result.majorChange ? "err" : "ok");
+  if (r?.ok) note(describeBuild(r.result), r.result.majorChange ? 'err' : 'ok');
 };
-$("cancel").onclick = () => tb.cancel();
-$("clear").onclick = () => ($("log").textContent = "");
-$("openRoot").onclick = () => tb.openRoot();
-$("runScript").onclick = () => tb.runScript();
-document.querySelectorAll("[data-reboot]").forEach((b) => {
-  b.onclick = async () =>
-    (await ask("Reboot", `Reboot to ${b.dataset.reboot}?`)) &&
-    call("reboot", { to: b.dataset.reboot });
+$('cancel').onclick = () => tb.cancel();
+$('clear').onclick = () => ($('log').textContent = '');
+$('openRoot').onclick = () => tb.openRoot();
+$('runScript').onclick = () => tb.runScript();
+document.querySelectorAll('[data-reboot]').forEach((b) => {
+  b.onclick = async () => (await ask('Reboot', `Reboot to ${b.dataset.reboot}?`)) && call('reboot', { to: b.dataset.reboot });
 });
-$("custom").onsubmit = (e) => {
+$('custom').onsubmit = (e) => {
   e.preventDefault();
-  const line = $("line").value.trim();
-  if (line) call("custom", { line });
+  const line = $('line').value.trim();
+  if (line) call('custom', { line });
 };
 
 // Optional prune section: deletes downloaded builds outside the dates to keep, never the build picked in step 1.
-const pruneRange = () => ({
-  from: $("pruneFrom").value,
-  to: $("pruneTo").value,
-});
+const pruneRange = () => ({ from: $('pruneFrom').value, to: $('pruneTo').value });
 
 async function pruneCheck() {
-  const r = await call("pruneScan", pruneRange());
+  const r = await call('pruneScan', pruneRange());
   if (!r) return;
-  const out = $("pruneResult");
+  const out = $('pruneResult');
   if (!r.ok) {
-    out.textContent = "✖ " + r.error;
-    $("pruneDelete").disabled = true;
+    out.textContent = '✖ ' + r.error;
+    $('pruneDelete').disabled = true;
     return;
   }
   const { files, bytes, kept } = r.result;
-  $("pruneDelete").disabled = files.length === 0;
+  $('pruneDelete').disabled = files.length === 0;
   if (!files.length) {
     out.textContent = `Nothing to delete. ${kept} build item(s) kept.`;
     return;
   }
-  const lines = files.map(
-    (f) => `• ${f.name} (${(f.size / 1e9).toFixed(2)} GB)`,
-  );
-  out.textContent = `Delete ${files.length} item(s), ${(bytes / 1e9).toFixed(2)} GB:\n${lines.join("\n")}\nKeep ${kept} item(s).`;
+  const lines = files.map((f) => `• ${f.name} (${(f.size / 1e9).toFixed(2)} GB)`);
+  out.textContent = `Delete ${files.length} item(s), ${(bytes / 1e9).toFixed(2)} GB:\n${lines.join('\n')}\nKeep ${kept} item(s).`;
 }
 
 async function pruneDelete() {
   const { from, to } = pruneRange();
-  const range = `${from || "the first build"} to ${to || "now"}`;
-  if (
-    !(await ask(
-      "Prune builds",
-      `Delete every downloaded build outside ${range}? This cannot be undone.`,
-      { ok: "Delete" },
-    ))
-  )
-    return;
-  const r = await call("pruneRun", { from, to });
+  const range = `${from || 'the first build'} to ${to || 'now'}`;
+  if (!(await ask('Prune builds', `Delete every downloaded build outside ${range}? This cannot be undone.`, { ok: 'Delete' }))) return;
+  const r = await call('pruneRun', { from, to });
   if (!r) return;
-  const out = $("pruneResult");
-  $("pruneDelete").disabled = true;
-  if (!r.ok) {
-    out.textContent = "✖ " + r.error;
-    return;
-  }
+  const out = $('pruneResult');
+  $('pruneDelete').disabled = true;
+  if (!r.ok) { out.textContent = '✖ ' + r.error; return; }
   const { deleted, bytes, failed } = r.result;
-  out.textContent =
-    `Deleted ${deleted} item(s), ${(bytes / 1e9).toFixed(2)} GB.` +
-    (failed ? ` ${failed} failed: see the log.` : "");
+  out.textContent = `Deleted ${deleted} item(s), ${(bytes / 1e9).toFixed(2)} GB.` + (failed ? ` ${failed} failed: see the log.` : '');
 }
 
-$("pruneCheck").onclick = pruneCheck;
-$("pruneDelete").onclick = pruneDelete;
+$('pruneCheck').onclick = pruneCheck;
+$('pruneDelete').onclick = pruneDelete;
 
 renderSteps();
 renderAdvanced();
-STEPS.forEach((s, i) =>
-  $("from").append(new Option(`${i + 1}. ${s.title}`, i)),
-);
+STEPS.forEach((s, i) => $('from').append(new Option(`${i + 1}. ${s.title}`, i)));
 renderSettings();
 refresh();
 loadBuilds();
