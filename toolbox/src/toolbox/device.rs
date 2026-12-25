@@ -7,6 +7,18 @@ use std::time::{Duration, Instant};
 
 const BOOT_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
+/// Asks `booted` until it says yes or `timeout` has passed, calling `pause` between tries.
+fn poll_boot(timeout: Duration, mut booted: impl FnMut() -> R<bool>, mut pause: impl FnMut()) -> R<()> {
+    let started = Instant::now();
+    while started.elapsed() < timeout {
+        if booted()? {
+            return Ok(());
+        }
+        pause();
+    }
+    Err("The phone did not finish booting within 20 minutes. Check its screen, then run this step again.".into())
+}
+
 impl Toolbox {
     // --- Device state ---
     pub(crate) fn device_state(&self) -> String {
@@ -46,15 +58,8 @@ impl Toolbox {
         }
         self.wait_for("device", 900)?;
         self.log("Waiting for boot to complete...", "info");
-        let started = Instant::now();
-        while started.elapsed() < BOOT_TIMEOUT {
-            self.check_cancel()?;
-            if self.adb(&["shell", "getprop", "sys.boot_completed"], true).out.trim() == "1" {
-                return Ok(());
-            }
-            self.sleep(5000);
-        }
-        Err("The phone did not finish booting within 20 minutes. Check its screen, then run this step again.".into())
+        let booted = || self.check_cancel().map(|()| self.prop("sys.boot_completed") == "1");
+        poll_boot(BOOT_TIMEOUT, booted, || self.sleep(5000))
     }
 
     pub(crate) fn prop(&self, name: &str) -> String {
@@ -93,5 +98,22 @@ impl Toolbox {
             self.guard_device()?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_boot_wait_ends_on_boot_timeout_or_error() {
+        let mut tries = 0;
+        let third_time = || {
+            tries += 1;
+            Ok(tries == 3)
+        };
+        assert!(poll_boot(BOOT_TIMEOUT, third_time, || {}).is_ok());
+        assert!(poll_boot(Duration::ZERO, || Ok(true), || {}).unwrap_err().contains("did not finish booting"));
+        assert_eq!(poll_boot(BOOT_TIMEOUT, || Err("Cancelled.".into()), || {}), Err("Cancelled.".into()));
     }
 }
