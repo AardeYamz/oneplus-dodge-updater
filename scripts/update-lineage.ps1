@@ -91,8 +91,11 @@ function Wait-Adb($state) {
   throw "Phone never reached adb state '$state'."
 }
 function Wait-Boot {
-  adb wait-for-device
-  while ((adb shell getprop sys.boot_completed 2>$null) -notmatch '1') { Start-Sleep 5 }
+  $deadline = (Get-Date).AddMinutes(20)
+  while ((adb shell getprop sys.boot_completed 2>$null) -notmatch '1') {
+    if ((Get-Date) -gt $deadline) { throw 'The phone did not finish booting within 20 minutes.' }
+    Start-Sleep 5
+  }
 }
 
 # --- Preflight ---
@@ -108,7 +111,7 @@ Assert-Dodge
 # The v2 API lists every file of a build with its SHA-256. Assign before piping: Windows PowerShell 5.1 passes the JSON array on as one object.
 $api = Invoke-RestMethod "https://download.lineageos.org/api/v2/devices/$Device/builds"
 $rel = $api | Sort-Object datetime -Descending | ForEach-Object { $_.files } |
-  Where-Object { $_.filename -match '^lineage-.+-signed\.zip$' -and (-not $Build -or $_.filename -match "-$Build-") } | Select-Object -First 1
+  Where-Object { $_.filename -match '^lineage-[\w.-]+-signed\.zip$' -and (-not $Build -or $_.filename -match "-$Build-") } | Select-Object -First 1
 if (-not $rel) { throw 'Build not found in the API response.' }
 $files = ($api | Where-Object { $_.files.filename -contains $rel.filename }).files
 $null = $rel.filename -match 'lineage-(\d+)\.(\d+)-(\d{8})'
