@@ -38,7 +38,7 @@ flowchart LR
 | --- | --- |
 | Preflight | Checks `adb`/`fastboot` are in `platform-tools` (no `PATH` fallback) and an authorized device is connected, and that it is the dodge (checked again before every flash); reads the installed build and kernel. |
 | Pick build | Queries the LineageOS API for the newest nightly (or the date you give). The script stops if the phone is already on it; warns on a major version change. |
-| Confirm | The script asks once, before anything is downloaded or flashed. The Toolbox asks before each reboot or flash. |
+| Confirm | The script asks once before anything is downloaded, and again before each flash or sideload. The Toolbox asks before each reboot or flash. |
 | Download and verify | Fetches the ROM zip, `recovery.img`, `init_boot.img` and `build-manifest.xml`; checks each against the SHA-256 the LineageOS API publishes, and the `recovery.img` size. A file that does not match is removed and downloaded again. |
 | Extract OrangeFox | Unzips OrangeFox's `recovery.img` into `fox-extract` and checks its size. |
 | 1. Lineage recovery + ROM | Flashes LineageOS Recovery, then sideloads the ROM (tap **Apply from ADB** first). |
