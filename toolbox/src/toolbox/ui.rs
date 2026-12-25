@@ -11,7 +11,7 @@ use std::{
     sync::Once,
 };
 use tauri::Emitter;
-use time::{Date, OffsetDateTime, Time};
+use time::{OffsetDateTime, Time};
 
 /// `[HH:MM:SS] text`. Command output (`out`) arrives in chunks that split lines, so it is left as it is.
 fn stamp<'a>(text: &'a str, kind: &str, now: Time) -> Cow<'a, str> {
@@ -21,16 +21,20 @@ fn stamp<'a>(text: &'a str, kind: &str, now: Time) -> Cow<'a, str> {
     format!("[{:02}:{:02}:{:02}] {text}", now.hour(), now.minute(), now.second()).into()
 }
 
-/// Moves the previous run's log to `backup` (if there is one) and starts `file` with a date header.
-fn start_run_log(file: &Path, backup: &Path, date: Date) {
+/// The local time, or UTC where the offset cannot be read.
+fn now() -> OffsetDateTime {
+    OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc())
+}
+
+/// Moves the previous run's log.txt in `dir` to log.1.txt (if there is one) and starts a new one with a date header.
+fn start_run_log(dir: &Path) {
+    let file = dir.join("log.txt");
     if file.is_file() {
-        let _ = fs::rename(file, backup);
+        let _ = fs::rename(&file, dir.join("log.1.txt"));
     }
-    if let Some(dir) = file.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(file) {
-        let _ = writeln!(f, "\n=== Run of {date} ===");
+    let _ = fs::create_dir_all(dir);
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&file) {
+        let _ = writeln!(f, "\n=== Run of {} ===", now().date());
     }
 }
 
@@ -42,7 +46,7 @@ impl Toolbox {
     /// The same text is appended to artifacts\log.txt, so the record outlives the window and any trimming of the pane.
     /// Every line but a command's own output starts with the local time.
     pub(crate) fn log(&self, text: &str, kind: &str) {
-        let text = &*stamp(text, kind, OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc()).time());
+        let text = &*stamp(text, kind, now().time());
         let _ = self.app.emit("log", json!({ "text": text, "kind": kind }));
         let file = self.artifact(&["log.txt"]);
         if let Some(dir) = file.parent() {
@@ -61,10 +65,7 @@ impl Toolbox {
     /// times do not carry.
     pub(crate) fn rotate_log(&self) {
         static HEADED: Once = Once::new();
-        HEADED.call_once(|| {
-            let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
-            start_run_log(&self.artifact(&["log.txt"]), &self.artifact(&["log.1.txt"]), now.date());
-        });
+        HEADED.call_once(|| start_run_log(&self.artifact(&[])));
     }
 
     pub(crate) fn progress(&self, p: Value) {
@@ -106,14 +107,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dodge-log-{}", std::process::id()));
         let (file, backup) = (dir.join("log.txt"), dir.join("log.1.txt"));
         let _ = fs::remove_dir_all(&dir);
-        let date = Date::from_calendar_date(2026, time::Month::December, 25).unwrap();
-        start_run_log(&file, &backup, date);
+        start_run_log(&dir);
         assert!(!backup.exists());
-        assert!(fs::read_to_string(&file).unwrap().contains("=== Run of 2026-12-25 ==="));
+        assert!(fs::read_to_string(&file).unwrap().contains("=== Run of "));
         fs::write(&file, "first run\n").unwrap();
-        start_run_log(&file, &backup, date);
+        start_run_log(&dir);
         assert_eq!(fs::read_to_string(&backup).unwrap(), "first run\n");
-        assert!(fs::read_to_string(&file).unwrap().contains("=== Run of 2026-12-25 ==="));
+        assert!(fs::read_to_string(&file).unwrap().contains("=== Run of "));
         let _ = fs::remove_dir_all(&dir);
     }
 }
