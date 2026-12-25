@@ -76,6 +76,14 @@ fn space_problem(dir: &Path, need: u64, present: u64, free: u64) -> Option<Strin
     })
 }
 
+/// The page sends the target as text, so only known ones reach adb or fastboot.
+fn check_reboot_target(to: &str) -> R<()> {
+    if matches!(to, "system" | "bootloader" | "recovery" | "sideload" | "sideload-auto-reboot") {
+        return Ok(());
+    }
+    Err(format!("'{to}' is not a reboot target."))
+}
+
 impl Toolbox {
     pub(crate) fn status(&self) -> Value {
         let state = self.device_state();
@@ -299,6 +307,7 @@ impl Toolbox {
     }
 
     pub(crate) fn reboot(&self, to: &str) -> R<String> {
+        check_reboot_target(to)?;
         let args: Vec<&str> = if to == "system" { vec!["reboot"] } else { vec!["reboot", to] };
         if self.device_state() == "fastboot" { must(self.fastboot(&args, false))? } else { must(self.adb(&args, false))? };
         Ok(format!("Rebooting to {to}."))
@@ -407,6 +416,12 @@ impl Toolbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_known_reboot_targets_are_accepted() {
+        assert!(check_reboot_target("recovery").is_ok());
+        assert!(check_reboot_target("edl").is_err());
+    }
 
     #[test]
     fn space_check_counts_files_already_on_disk() {

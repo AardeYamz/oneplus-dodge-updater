@@ -60,9 +60,17 @@ function Assert-Dodge {
   if (-not $product) { throw "Could not read the device model. Refusing to flash (expected dodge)." }
   if ($product -cnotin $allowed) { throw "Attached device is '$product', not dodge. Refusing to flash." }
 }
+function Wait-Fastboot {
+  $ErrorActionPreference = 'Continue'
+  for ($i = 0; $i -lt 30; $i++) {
+    if (@(fastboot devices 2>&1) -match '\sfastboot\s*$') { return }
+    Start-Sleep 2
+  }
+  throw 'The phone never appeared in fastboot.'
+}
 function Enter-Bootloader {
   Assert-Dodge
   Invoke-Native adb reboot bootloader
-  Start-Sleep 12
+  Wait-Fastboot
   Assert-Dodge
 }
