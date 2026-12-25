@@ -43,15 +43,16 @@ impl Toolbox {
         }
     }
 
-    /// Called before each step. Keeps log.txt to about 8 MB by renaming it, and heads the first step of each app run
-    /// with the date, which the per-line times do not carry.
+    /// Called before each step. On the first step of an app run, the previous run's log.txt moves to log.1.txt (one
+    /// rotation per run, so each file holds one run), and the new file is headed with the date, which the per-line
+    /// times do not carry.
     pub(crate) fn rotate_log(&self) {
-        let file = self.artifact(&["log.txt"]);
-        if fs::metadata(&file).is_ok_and(|m| m.len() > 8 * 1024 * 1024) {
-            let _ = fs::rename(&file, self.artifact(&["log.1.txt"]));
-        }
         static HEADED: Once = Once::new();
         HEADED.call_once(|| {
+            let file = self.artifact(&["log.txt"]);
+            if file.is_file() {
+                let _ = fs::rename(&file, self.artifact(&["log.1.txt"]));
+            }
             if let Some(dir) = file.parent() {
                 let _ = fs::create_dir_all(dir);
             }
