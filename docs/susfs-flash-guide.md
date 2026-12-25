@@ -48,12 +48,15 @@ Flash the SUSFS boot **and** restore stock init_boot together, so the new built-
 ```powershell
 adb reboot bootloader
 ```
+
 ```powershell
 fastboot flash boot_<slot> boot_susfs.img
 ```
+
 ```powershell
 fastboot flash init_boot_<slot> init_boot_stock.img
 ```
+
 ```powershell
 fastboot reboot
 ```
@@ -62,13 +65,14 @@ No `vbmeta` / `--disable-verity` step is needed here (verity is already off).
 
 ## 5. Fix the manager version (the gotcha)
 
-After boot, KSU grants root but **modules may not mount** (no Zygisk, no daemons) if the **manager app version is older than the kernel's API**. The KSU-Next manager screen shows e.g. *"manager version 5 is too low… upgrade to 7 or higher."*
+After boot, KSU grants root but **modules may not mount** (no Zygisk, no daemons) if the **manager app version is older than the kernel's API**. The KSU-Next manager screen shows e.g. _"manager version 5 is too low… upgrade to 7 or higher."_
 
 Install a manager whose API matches the kernel (same build line, e.g. build `3376x`, API 7) over the old one, then reboot:
 
 ```powershell
 adb install -r KernelSU_Next_<matching-version>.apk
 ```
+
 ```powershell
 adb reboot
 ```
@@ -77,7 +81,7 @@ Confirm on the manager: **Working / BUILT-IN**, manager and kernel both the same
 
 ## 6. Configure SUSFS (separate step)
 
-The kernel only *supports* SUSFS; nothing is hidden until configured.
+The kernel only _supports_ SUSFS; nothing is hidden until configured.
 
 - Per-app `umount_modules` (via the manager or `ksud profile`) uses `try_umount`, but a detector that reads mounts from an **isolated zygote process** bypasses it.
 - Whole-uid hiding needs `sus_mount` / `sus_path`, which require the **`ksu_susfs` binary** from the **susfs4ksu module** (`sidex15/susfs4ksu-module`). Match the module to the kernel's SUSFS version (a nightly build may be needed for the newest SUSFS); a bad SUSFS config at boot can **bootloop**.
@@ -89,6 +93,7 @@ From the bootloader, restore the saved partitions:
 ```powershell
 fastboot flash boot_<slot> boot-backup.img
 ```
+
 ```powershell
 fastboot flash init_boot_<slot> init_boot-patched-backup.img
 ```
