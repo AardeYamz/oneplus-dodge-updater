@@ -11,7 +11,7 @@
   What it does:
   - Checks that exactly one device is attached and that it is the dodge, here and before every flash.
   - Stops if the phone is already on the target build. Warns on a major version change.
-  - Asks once, before downloading or flashing. Later flashes do not ask again.
+  - Asks once before downloading, and again before each flash or sideload.
   - Pauses for each step that needs a tap on the phone, until you press Enter.
   - Checks every downloaded file against the SHA-256 the LineageOS API publishes. Keeps an existing file only if it
     matches; otherwise removes it and downloads it again.
@@ -138,16 +138,19 @@ Expand-Archive $FoxZip -DestinationPath "$Art\fox-extract" -Force
 if ((Get-Item "$Art\fox-extract\recovery.img").Length -ne 104857600) { throw 'OrangeFox recovery.img is truncated.' }
 
 # --- 1. LineageOS Recovery, then sideload the ROM ---
+Confirm-Step 'Flash LineageOS recovery?'
 Enter-Bootloader
 Invoke-Native fastboot flash recovery "$dir\recovery.img"
 Invoke-Native fastboot reboot recovery
 Wait-Tap 'On the phone: Apply update -> Apply from ADB'
 Wait-Adb 'sideload'
+Confirm-Step 'Sideload the LineageOS ROM?'
 Invoke-Sideload $zip   # stopping near 47% with "Total xfer: 1.00x" is normal
 
 # --- 2. Switch slot, then GApps ---
 Wait-Tap 'On the phone: Advanced -> Reboot to recovery, then Apply update -> Apply from ADB'
 Wait-Adb 'sideload'
+Confirm-Step 'Sideload MindTheGapps?'
 Invoke-Sideload $Gapps   # answer Yes to the signature warning
 
 # --- 3. Boot once ---
@@ -156,6 +159,7 @@ Wait-Boot
 Write-Host "Booted: $(adb shell getprop ro.lineage.version)"
 
 # --- 4. OrangeFox ---
+Confirm-Step 'Flash OrangeFox recovery?'
 Enter-Bootloader
 Invoke-Native fastboot flash recovery "$Art\fox-extract\recovery.img"
 Invoke-Native fastboot reboot; Wait-Boot
@@ -176,6 +180,7 @@ Invoke-Native adb pull $patched $out
 $ver = [regex]::Matches([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($out)), 'vermagic=[^\x00]{0,40}') | Select-Object -First 1 -ExpandProperty Value
 Write-Host $ver
 if ($ver -notmatch 'vermagic=6\.6\.') { throw "Wrong KMI in the patched image ($ver). Re-patch with android15-6.6." }
+Confirm-Step 'Flash the patched init_boot (KernelSU-Next)?'
 Enter-Bootloader
 Invoke-Native fastboot flash init_boot $out
 Invoke-Native fastboot reboot; Wait-Boot
