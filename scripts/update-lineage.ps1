@@ -161,6 +161,10 @@ if ($RecoverySize -lt 0) { $RecoverySize = [long](Get-Config '' 'DODGE_RECOVERY_
 if ($RomPattern -notmatch '\{version\}' -or $RomPattern -notmatch '\{date\}') { throw 'RomPattern must contain {version} and {date}.' }
 if ($KsuPatched -notmatch '^[A-Za-z0-9._*-]+$') { throw "KsuPatched must be a plain file pattern without folders: $KsuPatched" }
 $kmiWant = ($Kmi -split '-')[-1]
+# The default OrangeFox zip is built for the dodge only: never flash it on another device.
+if ($Device -ne 'dodge' -and (Split-Path $FoxZip -Leaf) -eq 'OrangeFox-R12.0_2-dodge.zip') {
+  throw "The default OrangeFox zip is for dodge, not $Device. Pass -FoxZip or set DODGE_FOX_ZIP."
+}
 
 # Device names Assert-Device accepts: parameter, then env/.env, then the defaults for the codename.
 if (-not $AdbDevices) {

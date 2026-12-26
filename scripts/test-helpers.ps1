@@ -98,21 +98,25 @@ function Test-ScriptGuard($name, [scriptblock]$body) {
 }
 Test-ScriptGuard 'update-lineage.ps1 keeps -Device and -AdbDevices' {
   $env:STUB_PRODUCT = 'G9XYZ'
-  & (Join-Path $PSScriptRoot 'update-lineage.ps1') -DataRoot $work -Device pixel -AdbDevices G9XYZ -RomApi 'http://127.0.0.1:1/api/{device}/builds'
+  & (Join-Path $PSScriptRoot 'update-lineage.ps1') -DataRoot $work -Device pixel -AdbDevices G9XYZ -FoxZip fox-pixel.zip -RomApi 'http://127.0.0.1:1/api/{device}/builds'
 }
 Test-ScriptGuard 'update-lineage.ps1 reads the device profile from the environment' {
   try {
     $env:DODGE_DEVICE = 'pixel'; $env:DODGE_DEVICE_ALIASES = 'G9XYZ'; $env:DODGE_FASTBOOT_PRODUCTS = 'board'
     $env:STUB_PRODUCT = 'G9XYZ'
-    & (Join-Path $PSScriptRoot 'update-lineage.ps1') -DataRoot $work -RomApi 'http://127.0.0.1:1/api/{device}/builds'
+    & (Join-Path $PSScriptRoot 'update-lineage.ps1') -DataRoot $work -FoxZip fox-pixel.zip -RomApi 'http://127.0.0.1:1/api/{device}/builds'
   } finally {
     Remove-Item Env:DODGE_DEVICE, Env:DODGE_DEVICE_ALIASES, Env:DODGE_FASTBOOT_PRODUCTS -ErrorAction SilentlyContinue
   }
 }
 Test-Case 'update-lineage.ps1 refuses a device outside its profile' {
   $env:STUB_PRODUCT = 'G9XYZ'
-  & (Join-Path $PSScriptRoot 'update-lineage.ps1') -DataRoot $work -Device pixel -AdbDevices pixel -FastbootProducts pixel -RomApi 'http://127.0.0.1:1/api/{device}/builds'
+  & (Join-Path $PSScriptRoot 'update-lineage.ps1') -DataRoot $work -Device pixel -AdbDevices pixel -FastbootProducts pixel -FoxZip fox-pixel.zip -RomApi 'http://127.0.0.1:1/api/{device}/builds'
 } 'not pixel'
+
+Test-Case 'update-lineage.ps1 refuses the dodge OrangeFox zip on another device' {
+  & (Join-Path $PSScriptRoot 'update-lineage.ps1') -DataRoot $work -Device pixel
+} 'OrangeFox zip is for dodge'
 
 # ROM zip name patterns.
 Test-Case 'ROM pattern matches a LineageOS zip' {

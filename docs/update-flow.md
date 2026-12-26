@@ -47,7 +47,7 @@ Defaults target `dodge` with LineageOS. Every source is configurable: in Toolbox
 | KernelSU KMI                                             | `kmi` / `DODGE_KMI`                            | `-Kmi`              | `android15-6.6`                                                 |
 | SUSFS kernel releases URL                                | `susfsReleases` / `DODGE_SUSFS_RELEASES`       | —                   | hot-YUser/OP13_AOSP_KernelSU_SUSFS releases                     |
 
-Pattern example for another ROM: `PixelOS_{device}-{version}-{date}-*.zip`. `{version}` matches `15` or `15.0`; `{date}` is 8 digits. The ROM zip is filtered from the API files by this pattern, the other files are downloaded by name (the list must include `recovery.img` and `init_boot.img`), and the device guard accepts only the configured adb and fastboot names.
+Pattern example for another ROM: `PixelOS_{device}-{version}-{date}-*.zip`. `{version}` matches `15` or `15.0`; `{date}` is 8 digits. The ROM zip is filtered from the API files by this pattern, the other files are downloaded by name (the list must include `recovery.img` and `init_boot.img`), and the device guard accepts only the configured adb and fastboot names. The default OrangeFox zip is refused for any device other than `dodge`: set your own.
 
 ## Steps
 

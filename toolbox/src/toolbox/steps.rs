@@ -2,6 +2,7 @@
 use crate::parse;
 use crate::toolbox::fetch::free_space;
 use crate::toolbox::proc::must;
+use crate::toolbox::settings::{DEFAULT_DEVICE, DEFAULT_FOX_ZIP};
 use crate::toolbox::Toolbox;
 use crate::util::{err, file_name, lock, path_str, size_is, R};
 use serde_json::{json, Value};
@@ -187,7 +188,17 @@ impl Toolbox {
         Ok("Downloaded and verified.")
     }
 
+    /// The default OrangeFox zip is built for the dodge only: refuse it for any other codename.
+    fn require_own_fox(&self) -> R<()> {
+        let device = self.device();
+        if device != DEFAULT_DEVICE && file_name(&self.abs(&self.s_or("foxZip", DEFAULT_FOX_ZIP))) == file_name(Path::new(DEFAULT_FOX_ZIP)) {
+            return Err(format!("The default OrangeFox zip is for {DEFAULT_DEVICE}, not {device}. Set foxZip in Settings."));
+        }
+        Ok(())
+    }
+
     pub(crate) fn extract_fox(&self) -> R<String> {
+        self.require_own_fox()?;
         self.require_space()?;
         let zip = self.abs(&self.s("foxZip"));
         if !zip.exists() {
@@ -246,6 +257,7 @@ impl Toolbox {
     }
 
     pub(crate) fn flash_fox(&self) -> R<&'static str> {
+        self.require_own_fox()?;
         self.require_space()?;
         let img = self.artifact(&["fox-extract", "recovery.img"]);
         let want = self.recovery_size()?;
