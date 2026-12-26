@@ -25,6 +25,30 @@ artifacts/                 downloads and flash images (gitignored)
 platform-tools/            adb / fastboot (gitignored)
 ```
 
+## Other devices and ROM sources
+
+Defaults target `dodge` with LineageOS. Every source is configurable: in Toolbox **Settings**, in `.env` (same keys as `.env.example`), or as a `scripts\update-lineage.ps1` parameter. The ROM API must return a LineageOS v2 style response: a list of builds, each with `datetime` and `files` (`filename`, `url`, `sha256`, `size`).
+
+| What                                                     | Setting / env                                  | Script parameter    | Default                                                         |
+| -------------------------------------------------------- | ---------------------------------------------- | ------------------- | --------------------------------------------------------------- |
+| Device codename                                          | `device` / `DODGE_DEVICE`                      | `-Device`           | `dodge`                                                         |
+| ROM name (also matched in SUSFS release notes)           | `romName` / `DODGE_ROM_NAME`                   | `-RomName`          | `LineageOS`                                                     |
+| Build list URL (`{device}` is replaced)                  | `romApi` / `DODGE_ROM_API`                     | `-RomApi`           | `https://download.lineageos.org/api/v2/devices/{device}/builds` |
+| ROM zip pattern (`{version}`, `{date}`, `{device}`, `*`) | `romZipPattern` / `DODGE_ROM_PATTERN`          | `-RomPattern`       | `lineage-{version}-{date}-*-signed.zip`                         |
+| Installed version property                               | `versionProp` / `DODGE_VERSION_PROP`           | `-VersionProp`      | `ro.lineage.version`                                            |
+| Extra files per build                                    | `romImages` / `DODGE_ROM_IMAGES`               | `-RomImages`        | `recovery.img,init_boot.img,build-manifest.xml`                 |
+| Accepted adb device names                                | `deviceAliases` / `DODGE_DEVICE_ALIASES`       | `-AdbDevices`       | `dodge,OP5D55L1,OP5D0DL1`                                       |
+| Accepted fastboot product names                          | `fastbootProducts` / `DODGE_FASTBOOT_PRODUCTS` | `-FastbootProducts` | adb names + `sun`                                               |
+| `recovery.img` size in bytes (`0` skips)                 | `recoverySize` / `DODGE_RECOVERY_SIZE`         | `-RecoverySize`     | `104857600`                                                     |
+| GApps zip                                                | `gapps` / `DODGE_GAPPS`                        | `-Gapps`            | MindTheGapps zip in `artifacts\mindthegapps\`                   |
+| OrangeFox zip                                            | `foxZip` / `DODGE_FOX_ZIP`                     | `-FoxZip`           | OrangeFox zip in `artifacts\orangefox\`                         |
+| KernelSU manager package                                 | `ksuPackage` / `DODGE_KSU_PACKAGE`             | `-KsuPackage`       | `com.rifsxd.ksunext`                                            |
+| Patched image pattern                                    | `ksuPatched` / `DODGE_KSU_PATCHED`             | `-KsuPatched`       | `kernelsu_next_patched_*.img`                                   |
+| KernelSU KMI                                             | `kmi` / `DODGE_KMI`                            | `-Kmi`              | `android15-6.6`                                                 |
+| SUSFS kernel releases URL                                | `susfsReleases` / `DODGE_SUSFS_RELEASES`       | —                   | hot-YUser/OP13_AOSP_KernelSU_SUSFS releases                     |
+
+Pattern example for another ROM: `PixelOS_{device}-{version}-{date}-*.zip`. `{version}` matches `15` or `15.0`; `{date}` is 8 digits. The ROM zip is filtered from the API files by this pattern, the other files are downloaded by name (the list must include `recovery.img` and `init_boot.img`), and the device guard accepts only the configured adb and fastboot names.
+
 ## Steps
 
 ```mermaid

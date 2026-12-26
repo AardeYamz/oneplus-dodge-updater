@@ -213,6 +213,15 @@ label {
   font-size: 0.8125rem;
   color: var(--muted);
 }
+#settings h4 {
+  margin: 12px 0 2px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+}
+#settings h4:first-child {
+  margin-top: 4px;
+}
 #log {
   flex: 1;
   margin: 0;

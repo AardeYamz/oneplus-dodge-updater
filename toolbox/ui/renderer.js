@@ -4,18 +4,18 @@ const tb = window.toolbox;
 
 // Mirrors scripts/update-lineage.ps1 / the "Manual flash" steps in docs/update-flow.md. `tap` is shown before running; `confirm` asks first; `pause` stops the autorun for a prompt before the step.
 const STEPS = [
-  { id: 'pickBuild', title: 'Pick the build', desc: 'Pick a nightly the LineageOS API lists, or choose a zip you already downloaded. Then press Run.', picker: true },
-  { id: 'download', title: 'Download and verify', desc: 'ROM zip, recovery.img, init_boot.img and build-manifest.xml, each SHA-256 checked. Keeps files you already have if they match.' },
-  { id: 'extractFox', title: 'Extract OrangeFox', desc: 'Unzips the OrangeFox zip to artifacts\\fox-extract\\ and checks recovery.img is 104857600 bytes.' },
-  { id: 'flashLineageRecovery', title: 'Flash LineageOS Recovery', desc: 'adb reboot bootloader → fastboot flash recovery → reboot to recovery.', confirm: 'Reboot to the bootloader and flash LineageOS Recovery?' },
-  { id: 'sideloadRom', title: 'Sideload LineageOS', desc: 'Stopping near 47% with "Total xfer: 1.00x" is normal.', tap: 'On the phone: Apply update → Apply from ADB.' },
+  { id: 'pickBuild', title: 'Pick the build', desc: 'Pick a build the ROM source lists, or choose a zip you already downloaded. Then press Run.', picker: true },
+  { id: 'download', title: 'Download and verify', desc: "The ROM zip and the build's images (Settings lists them), each SHA-256 checked. Keeps files you already have if they match." },
+  { id: 'extractFox', title: 'Extract OrangeFox', desc: 'Unzips the OrangeFox zip to artifacts\\fox-extract\\ and checks the recovery.img size.' },
+  { id: 'flashLineageRecovery', title: 'Flash ROM recovery', desc: 'adb reboot bootloader → fastboot flash recovery → reboot to recovery.', confirm: 'Reboot to the bootloader and flash the ROM recovery?' },
+  { id: 'sideloadRom', title: 'Sideload ROM', desc: 'Stopping near 47% with "Total xfer: 1.00x" is normal.', tap: 'On the phone: Apply update → Apply from ADB.' },
   { id: 'sideloadGapps', title: 'Switch slot, sideload MindTheGapps', desc: 'Do not reboot to system before this.', tap: 'On the phone: Advanced → Reboot to recovery, then Apply update → Apply from ADB. Make sure the slot switch really happened: a "sideload" state can be the old session.', confirm: 'Did the phone reboot to recovery (slot switch) and is it on Apply from ADB again?' },
   { id: 'waitBoot', title: 'First boot', desc: 'Waits for sys.boot_completed. The first boot can take several minutes.', tap: 'On the phone: Reboot system now.' },
-  { id: 'flashFox', title: 'Flash OrangeFox', desc: 'Replaces LineageOS Recovery with OrangeFox. Keeps data.', confirm: 'Reboot to the bootloader and flash OrangeFox recovery?' },
+  { id: 'flashFox', title: 'Flash OrangeFox', desc: 'Replaces the ROM recovery with OrangeFox. Keeps data.', confirm: 'Reboot to the bootloader and flash OrangeFox recovery?' },
   { id: 'pushInitBoot', title: 'Push init_boot for KernelSU-Next', desc: 'Copies the new build\'s init_boot.img to /sdcard/Download.', pause: 'The phone is still doing its first boot after OrangeFox. Wait for it to finish, then unlock it: storage stays unavailable while it is locked and the push fails.' },
-  { id: 'pullAndFlashKsu', title: 'Pull, check and flash the patched init_boot', desc: 'Checks vermagic matches the KMI before flashing.', tap: 'In KernelSU-Next: Install → Select and patch a file → the pushed init_boot. Set the KMI manually (android15-6.6); the auto pick is wrong.', confirm: 'Patched with the right KMI? Flash it to init_boot?' },
+  { id: 'pullAndFlashKsu', title: 'Pull, check and flash the patched init_boot', desc: 'Checks vermagic matches the KMI before flashing.', tap: 'In KernelSU-Next: Install → Select and patch a file → the pushed init_boot. Set the KMI manually to the value in Settings; the auto pick can be wrong.', confirm: 'Patched with the right KMI? Flash it to init_boot?' },
   { id: 'backupBoot', title: 'Back up boot', desc: 'Pulls the live boot + init_boot partitions (needs root) to artifacts\\susfs\\backup\\. Keeps the existing backup if the phone already runs a SUSFS kernel.', pause: 'Root is needed from here on: unlock the phone and, in KernelSU-Next, allow superuser for Shell.' },
-  { id: 'buildSusfs', title: 'Build SUSFS boot.img', desc: 'Downloads the KernelSU-Next + SUSFS kernel built for the running kernel commit (hot-YUser/OP13_AOSP_KernelSU_SUSFS), checks its SHA-256, repacks it into the backed-up boot with magiskboot (needs root) and sets it in Settings. Flashes nothing.' },
+  { id: 'buildSusfs', title: 'Build SUSFS boot.img', desc: 'Downloads the KernelSU-Next + SUSFS kernel built for the running kernel commit (from the releases URL in Settings), checks its SHA-256, repacks it into the backed-up boot with magiskboot (needs root) and sets it in Settings. Flashes nothing.' },
   { id: 'flashSusfs', title: 'Flash SUSFS boot', desc: 'Verifies the SUSFS boot.img (susfs marker + KMI), then flashes it to the active boot slot and restores this build\'s stock init_boot. Re-run after every update, which overwrites boot.', confirm: 'Reboot to the bootloader and flash the SUSFS boot.img (plus stock init_boot)?' },
   { id: 'susfsCheck', title: 'Check SUSFS', desc: 'Reports susfs state, kernel, the KSU-Next manager version and whether modules are mounted. Warns if susfs is gone after an OTA, or the manager app is older than the kernel\'s API.' },
 ];
@@ -25,15 +25,33 @@ const ADVANCED_STEPS = [
   { id: 'rollbackSusfs', title: 'Roll back to backup', desc: 'Restores the boot + init_boot saved by "Back up boot".', confirm: 'Reboot to the bootloader and restore the backed-up boot + init_boot?' },
 ];
 
+// Settings rows: [key, label, folder]. A null key starts a group with that label.
 const SETTINGS = [
+  [null, 'Folders'],
   ['dataRoot', 'Data folder (holds artifacts\\ and platform-tools\\)', true],
   ['root', 'App folder (holds scripts\\)', true],
   ['platformTools', 'platform-tools folder (adb.exe / fastboot.exe)', true],
-  ['gapps', 'MindTheGapps zip', false],
+  [null, 'Device'],
+  ['deviceName', 'Device name shown in the header', null],
+  ['device', 'Device codename ({device} in the ROM API URL and zip pattern)', null],
+  ['deviceAliases', 'Accepted device names over adb (comma-separated)', null],
+  ['fastbootProducts', 'Accepted device names in fastboot (comma-separated)', null],
+  ['recoverySize', 'recovery.img size in bytes (0 skips the check)', null],
+  [null, 'ROM source'],
+  ['romName', 'ROM name (shown in the header, and matched in SUSFS release notes)', null],
+  ['romApi', 'ROM build API URL (LineageOS v2 style; {device} is replaced)', null],
+  ['romZipPattern', 'ROM zip pattern ({version}, {date}, {device}, * wildcards)', null],
+  ['versionProp', 'Property with the installed ROM version', null],
+  ['romImages', 'Files to download with each build (comma-separated; include recovery.img and init_boot.img)', null],
+  [null, 'GApps, recovery and root'],
+  ['gapps', 'GApps zip', false],
   ['foxZip', 'OrangeFox zip', false],
-  ['susfsBoot', 'SUSFS boot.img (KernelSU-Next + SUSFS kernel for this build)', false],
-  ['device', 'Device codename', null],
+  ['ksuPackage', 'KernelSU manager package name', null],
+  ['ksuPatched', 'Patched init_boot file pattern in /sdcard/Download', null],
   ['kmi', 'KernelSU KMI', null],
+  ['susfsBoot', 'SUSFS boot.img (KernelSU-Next + SUSFS kernel for this build)', false],
+  ['susfsReleases', 'SUSFS kernel releases URL (GitHub API)', null],
+  [null, 'Other'],
   ['dryRun', 'Dry run: print adb/fastboot commands instead of running them', null],
 ];
 
@@ -272,10 +290,14 @@ async function autorun() {
 function describeBuild(b) {
   const gb = (b.size / 1e9).toFixed(2);
   let text = `Target ${b.filename} (${gb} GB). Installed: ${b.current || 'phone not in adb'}.`;
-  const date = b.filename.match(/lineage-([\d.]+-\d{8})/)?.[1]; // a name this pattern does not know just loses the hint
-  if (b.current && date && b.current.includes(date)) text += ' Already on this build.';
-  if (b.majorChange) text += ' ⚠ Major version change: check the wiki for a required wipe and back up first.';
+  if (b.alreadyInstalled) text += ' Already on this build.';
+  if (b.majorChange) text += " ⚠ Major version change: back up and check the ROM's upgrade guide for a required wipe first.";
   return text;
+}
+
+function updateSubtitle(s) {
+  const sub = $('subtitle');
+  if (sub) sub.textContent = `${s.deviceName || s.device} · ${s.romName}`;
 }
 
 async function refresh() {
@@ -296,6 +318,12 @@ async function renderSettings() {
   const box = $('settings');
   box.innerHTML = '';
   for (const [key, label, folder] of SETTINGS) {
+    if (key === null) {
+      const h = document.createElement('h4');
+      h.textContent = label;
+      box.append(h);
+      continue;
+    }
     const l = document.createElement('label');
     l.textContent = label;
     const row = document.createElement('div');
@@ -311,7 +339,11 @@ async function renderSettings() {
       };
     } else {
       input.value = s[key];
-      input.onchange = () => tb.setSettings({ [key]: input.value.trim() });
+      input.onchange = () => {
+        s[key] = input.value.trim();
+        tb.setSettings({ [key]: s[key] });
+        updateSubtitle(s);
+      };
     }
     row.append(input);
     if (folder !== null) {
@@ -319,12 +351,13 @@ async function renderSettings() {
       b.textContent = 'Browse…';
       b.onclick = async () => {
         const p = await tb.pick({ folder, current: input.value });
-        if (p) { input.value = p; await tb.setSettings({ [key]: p }); refresh(); }
+        if (p) { input.value = p; s[key] = p; await tb.setSettings({ [key]: p }); updateSubtitle(s); refresh(); }
       };
       row.append(b);
     }
     box.append(l, row);
   }
+  updateSubtitle(s);
 }
 
 // What the silence means depends on how far the transfer got.

@@ -10,9 +10,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// recovery.img is a fixed-size partition image; a short one means a bad download or a bad OrangeFox zip.
-const RECOVERY_SIZE: u64 = 104_857_600;
-
 /// Room kept free besides the ROM and images, so a write does not fill the volume to the last byte.
 const SPACE_MARGIN: u64 = 256 * 1024 * 1024;
 
@@ -25,8 +22,8 @@ fn human(n: u64) -> String {
 }
 
 /// The yyyyMMdd date in a downloaded build's name: a ROM zip, a `builds\\<major>-<date>` folder or a patched image.
-fn name_date(name: &str) -> Option<String> {
-    if let Some((_, date)) = parse::lineage_version(name) {
+fn name_date(name: &str, pattern: &str, device: &str) -> Option<String> {
+    if let Some((_, date)) = parse::rom_version(pattern, name, device) {
         return Some(date);
     }
     let stem = name.strip_suffix(".img").unwrap_or(name);
@@ -89,7 +86,7 @@ impl Toolbox {
         let state = self.device_state();
         let mut info = json!({ "state": state });
         if state == "device" {
-            info["version"] = self.prop("ro.lineage.version").into();
+            info["version"] = self.prop(&self.version_prop()).into();
             info["kernel"] = self.adb(&["shell", "uname", "-r"], true).out.trim().into();
             info["slot"] = self.prop("ro.boot.slot_suffix").into();
         }
@@ -103,12 +100,13 @@ impl Toolbox {
 
     pub(crate) fn pick_build(&self, build: &str, file: &str) -> R<Value> {
         let t = self.latest(build, file)?;
-        let current = if self.device_state() == "device" { self.prop("ro.lineage.version") } else { String::new() };
+        let current = if self.device_state() == "device" { self.prop(&self.version_prop()) } else { String::new() };
         let filename = t["filename"].as_str().unwrap_or_default();
-        let major = t["major"].as_str().unwrap_or_default();
-        let major_change = !current.is_empty() && !current.starts_with(&format!("{major}."));
-        // The phone already runs this nightly: the UI must not carry on into the flash steps (update-lineage.ps1 stops too).
-        let already_installed = parse::already_installed(&current, filename);
+        let version = t["version"].as_str().unwrap_or_default();
+        let date = t["date"].as_str().unwrap_or_default();
+        let major_change = !current.is_empty() && !parse::major_matches(&current, version);
+        // The phone already runs this build: the UI must not carry on into the flash steps (update-lineage.ps1 stops too).
+        let already_installed = parse::already_installed(&current, version, date);
         Ok(json!({
             "filename": filename, "size": t["size"], "current": current,
             "majorChange": major_change, "alreadyInstalled": already_installed
@@ -182,13 +180,14 @@ impl Toolbox {
         for img in &release.images {
             self.download(img, &dir.join(&img.filename))?;
         }
-        if !size_is(&dir.join("recovery.img"), RECOVERY_SIZE) {
-            return Err("recovery.img size is wrong.".into());
+        let want = self.recovery_size()?;
+        if want > 0 && !size_is(&dir.join("recovery.img"), want) {
+            return Err(format!("recovery.img size is wrong (expected {want} bytes)."));
         }
         Ok("Downloaded and verified.")
     }
 
-    pub(crate) fn extract_fox(&self) -> R<&'static str> {
+    pub(crate) fn extract_fox(&self) -> R<String> {
         self.require_space()?;
         let zip = self.abs(&self.s("foxZip"));
         if !zip.exists() {
@@ -197,10 +196,15 @@ impl Toolbox {
         let dest = self.artifact(&["fox-extract"]);
         self.log(&format!("> extract {} -> {}", zip.display(), dest.display()), "cmd");
         crate::toolbox::fetch::unzip(&zip, &dest, || self.check_cancel())?;
-        if !size_is(&dest.join("recovery.img"), RECOVERY_SIZE) {
+        let want = self.recovery_size()?;
+        if want > 0 && !size_is(&dest.join("recovery.img"), want) {
             return Err("OrangeFox recovery.img is truncated. Do not flash it.".into());
         }
-        Ok("OrangeFox recovery.img ready (104857600 bytes).")
+        Ok(if want > 0 {
+            format!("OrangeFox recovery.img ready ({want} bytes).")
+        } else {
+            "OrangeFox recovery.img ready (size check off).".to_string()
+        })
     }
 
     pub(crate) fn flash_lineage_recovery(&self) -> R<&'static str> {
@@ -244,7 +248,8 @@ impl Toolbox {
     pub(crate) fn flash_fox(&self) -> R<&'static str> {
         self.require_space()?;
         let img = self.artifact(&["fox-extract", "recovery.img"]);
-        if !size_is(&img, RECOVERY_SIZE) {
+        let want = self.recovery_size()?;
+        if !img.is_file() || (want > 0 && !size_is(&img, want)) {
             return Err(r#"Run "Extract OrangeFox" first."#.into());
         }
         self.to_bootloader()?;
@@ -266,7 +271,7 @@ impl Toolbox {
         let kernel = self.adb(&["shell", "uname", "-r"], true).out.trim().to_string();
         Ok(format!(
             "Kernel {kernel}. In KernelSU-Next: Install -> Select and patch a file -> init_boot_{date}.img, and set the KMI to {} by hand.",
-            self.s("kmi")
+            self.kmi()
         ))
     }
 
@@ -274,9 +279,13 @@ impl Toolbox {
         self.require_space()?;
         let (date, pushed_at) = self.need_target(|t| (t.date.clone(), t.pushed_at))?;
         let pushed_at = pushed_at.ok_or("Run \"Push init_boot\" first: the patched image must be newer than that push.")?;
+        let pattern = self.ksu_patched();
+        if !parse::safe_glob(&pattern) {
+            return Err(format!("The ksuPatched setting must be a plain file pattern (letters, digits, . _ - *), not '{pattern}'."));
+        }
         // `stat` fails when the glob matches nothing; an empty listing is reported by newest_patched.
-        let ls = self.adb(&["shell", "stat -c '%Y %n' /sdcard/Download/kernelsu_next_patched_*.img 2>/dev/null"], true).out;
-        let remote = parse::newest_patched(&ls, pushed_at)?;
+        let ls = self.adb(&["shell", &format!("stat -c '%Y %n' /sdcard/Download/{pattern} 2>/dev/null")], true).out;
+        let remote = parse::newest_patched(&ls, pushed_at, &pattern)?;
         let out = self.artifact(&["images", &format!("ksu-patched-init_boot-{date}.img")]);
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent).map_err(err)?;
@@ -284,8 +293,8 @@ impl Toolbox {
         must(self.adb(&["pull", &remote, &path_str(&out)], false))?;
         let ver = parse::vermagic(&fs::read(&out).map_err(err)?).unwrap_or_else(|| "vermagic not found".into());
         self.log(&ver, "info");
-        let kmi = self.s("kmi");
-        let want = kmi.split('-').nth(1).unwrap_or_default(); // android15-6.6 -> 6.6
+        let kmi = self.kmi();
+        let want = parse::kmi_version(&kmi); // android15-6.6 -> 6.6
         if !ver.starts_with(&format!("vermagic={want}.")) {
             return Err(format!("Wrong KMI in the patched image ({ver}). Re-patch with {kmi}."));
         }
@@ -314,15 +323,16 @@ impl Toolbox {
     /// Every file and folder under artifacts\ that belongs to one build, oldest first.
     fn build_files(&self) -> Vec<PruneItem> {
         let mut items = Vec::new();
+        let (pattern, device) = (self.rom_pattern(), self.device());
         for entry in entries(&self.artifact(&["lineage"])) {
-            let Some(date) = name_date(&entry.file_name().to_string_lossy()) else { continue };
+            let Some(date) = name_date(&entry.file_name().to_string_lossy(), &pattern, &device) else { continue };
             let Ok(m) = entry.metadata() else { continue };
             if m.is_file() {
                 items.push(PruneItem { path: entry.path(), date, size: m.len() });
             }
         }
         for entry in entries(&self.artifact(&["builds"])) {
-            let Some(date) = name_date(&entry.file_name().to_string_lossy()) else { continue };
+            let Some(date) = name_date(&entry.file_name().to_string_lossy(), &pattern, &device) else { continue };
             let Ok(m) = entry.metadata() else { continue };
             if !m.is_dir() {
                 continue;
@@ -332,7 +342,7 @@ impl Toolbox {
         }
         for entry in entries(&self.artifact(&["images"])) {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let Some(date) = name.strip_prefix("ksu-patched-init_boot-").and_then(name_date) else { continue };
+            let Some(date) = name.strip_prefix("ksu-patched-init_boot-").and_then(|n| name_date(n, &pattern, &device)) else { continue };
             let Ok(m) = entry.metadata() else { continue };
             if m.is_file() {
                 items.push(PruneItem { path: entry.path(), date, size: m.len() });
@@ -438,11 +448,12 @@ mod tests {
 
     #[test]
     fn prune_reads_the_date_from_each_kind_of_name() {
-        assert_eq!(name_date("lineage-24.0-20261208-nightly-dodge-signed.zip").as_deref(), Some("20261208"));
-        assert_eq!(name_date("24.0-20261208").as_deref(), Some("20261208"));
-        assert_eq!(name_date("ksu-patched-init_boot-20261208.img").as_deref(), Some("20261208"));
-        assert_eq!(name_date("recovery.img"), None);
-        assert_eq!(name_date("lineage"), None);
+        let pat = "lineage-{version}-{date}-*-signed.zip";
+        assert_eq!(name_date("lineage-24.0-20261208-nightly-dodge-signed.zip", pat, "dodge").as_deref(), Some("20261208"));
+        assert_eq!(name_date("24.0-20261208", pat, "dodge").as_deref(), Some("20261208"));
+        assert_eq!(name_date("ksu-patched-init_boot-20261208.img", pat, "dodge").as_deref(), Some("20261208"));
+        assert_eq!(name_date("recovery.img", pat, "dodge"), None);
+        assert_eq!(name_date("lineage", pat, "dodge"), None);
     }
 
     #[test]

@@ -29,7 +29,8 @@ flowchart LR
 ```
 
 - **Flow:** pick the newest build, confirm, download and verify, sideload LineageOS, switch slot, sideload MindTheGapps, boot once, flash OrangeFox, then patch and flash `init_boot` (replaced by every update). Details in [docs/update-flow.md](docs/update-flow.md).
-- **Safety:** flashing is refused unless exactly one device is attached and it is the dodge. Downloads are checked against the SHA-256 the LineageOS API publishes. The Toolbox's command box runs only a short list of `adb`/`fastboot` commands, and flashes only `recovery` and `init_boot`. A same-major update keeps data; back up before a major jump and check the [upgrade guide](https://wiki.lineageos.org/devices/dodge/upgrade/) for wipes.
+- **Safety:** flashing is refused unless exactly one device is attached and it matches the configured device (the dodge by default). Downloads are checked against the SHA-256 the ROM API publishes. The Toolbox's command box runs only a short list of `adb`/`fastboot` commands, and flashes only `recovery` and `init_boot`. A same-major update keeps data; back up before a major jump and check the [upgrade guide](https://wiki.lineageos.org/devices/dodge/upgrade/) for wipes.
+- **Other devices and ROM sources:** the device codename and allow-lists, ROM build API, ROM zip pattern, version property, image list, `recovery.img` size, and the GApps, OrangeFox, KernelSU-Next and SUSFS sources are settings (Toolbox **Settings** and `.env`). `scripts\update-lineage.ps1` takes the same values as parameters. Defaults stay dodge + LineageOS; the ROM API must return a LineageOS v2 style response (see [docs/update-flow.md](docs/update-flow.md)).
 - **Data root:** downloads and `platform-tools\` live in the repo root (gitignored), or wherever `DODGE_DATA_ROOT` in `.env` points (see `.env.example`).
 - **Theme:** `build.rs` downloads the theme version (from theme.yannislam.org) pinned in `toolbox/theme.json` and checks each SHA-256. `DODGE_SKIP_THEME=1` skips it for offline compile checks.
 
@@ -54,8 +55,9 @@ docs/               update flow, audit findings
 Needs Windows, PowerShell, current [Platform-Tools](https://developer.android.com/tools/releases/platform-tools) on `PATH`, USB debugging and an unlocked bootloader. The Toolbox also needs [Rust](https://rustup.rs) (MSVC).
 
 ```powershell
-Copy-Item .env.example .env                             # optional: set DODGE_DATA_ROOT
+Copy-Item .env.example .env                             # optional: set DODGE_DATA_ROOT and other devices/ROM sources
 powershell -File scripts\update-lineage.ps1             # scripted update; -Build yyyyMMdd for a given nightly
+Get-Help .\scripts\update-lineage.ps1 -Full             # all source parameters (-Device, -RomApi, -RomPattern, ...)
 cd toolbox; cargo run; cd ..                            # Toolbox in dev mode
 pwsh scripts\build-toolbox.ps1                          # portable exe (name ends in version + UTC build time); -Fast, -BumpTheme, -Commit <ref>
 pwsh scripts\build-toolbox.ps1 -Tag 0.25.0               # a released version (or latest); -ListTags lists them

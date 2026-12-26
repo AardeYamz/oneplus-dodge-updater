@@ -12,7 +12,8 @@
     <header class="yl-head compact">
       <a class="yl-brand" href="#" aria-label="Dodge Toolbox" data-yl-logo></a>
       <h1 class="yl-title">
-        Dodge Toolbox <span class="yl-ver">OnePlus 13 · LineageOS</span>
+        Dodge Toolbox
+        <span id="subtitle" class="yl-ver">OnePlus 13 · LineageOS</span>
       </h1>
       <div class="status">
         <span id="state" class="pill">unknown</span>
@@ -23,7 +24,7 @@
         <button
           id="latest"
           class="yl-btn filled"
-          title="Ask the LineageOS API for the newest nightly"
+          title="Ask the ROM source for the newest build"
         >
           Get latest build
         </button>
@@ -94,8 +95,8 @@
         <details class="box prune">
           <summary>Prune builds (optional)</summary>
           <p>
-            Delete downloaded LineageOS builds outside the dates you keep. The
-            build picked in step 1 always stays.
+            Delete downloaded ROM builds outside the dates you keep. The build
+            picked in step 1 always stays.
           </p>
           <div class="row dates">
             <label>Keep from <input id="pruneFrom" type="date" /></label>
