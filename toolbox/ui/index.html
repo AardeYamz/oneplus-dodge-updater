@@ -9,11 +9,16 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <header class="yl-head compact">
+    <header class="yl-head compact app-head">
       <a class="yl-brand" href="#" aria-label="Dodge Toolbox" data-yl-logo></a>
       <h1 class="yl-title">
         Dodge Toolbox <span class="yl-ver">OnePlus 13 · LineageOS</span>
       </h1>
+      <button
+        type="button"
+        class="yl-theme-toggle"
+        data-yl-theme-toggle
+      ></button>
       <div class="status">
         <span id="state" class="pill">unknown</span>
         <span id="dryrun" class="pill" role="status" hidden
@@ -28,19 +33,14 @@
           Get latest build
         </button>
         <button id="refresh" class="yl-btn">Refresh</button>
+        <span
+          id="timer"
+          class="pill"
+          role="timer"
+          title="Time the last step or autorun took"
+          hidden
+        ></span>
       </div>
-      <span
-        id="timer"
-        class="pill"
-        role="timer"
-        title="Time the last step or autorun took"
-        hidden
-      ></span>
-      <button
-        type="button"
-        class="yl-theme-toggle"
-        data-yl-theme-toggle
-      ></button>
     </header>
 
     <main>
