@@ -65,6 +65,7 @@ function ask(title, body, { ok = 'OK', cancel = 'Cancel', cls = '', focusCancel 
 }
 
 let busy = false;
+let cancelPressed = false; // the Cancel button: the user wants to stop, so no Retry is offered
 const runners = [];
 
 function log({ text, kind }) {
@@ -105,6 +106,18 @@ function setBusy(on) {
   $('cancel').disabled = !on;
 }
 
+// Runs a step, and offers to run it again for as long as it fails. Resolves to the last result.
+async function callWithRetry(s, args, li) {
+  for (;;) {
+    cancelPressed = false;
+    const r = await call(s.id, typeof args === 'function' ? args() : args, li);
+    if (!r || r.ok || cancelPressed) return r;
+    const tap = s.tap ? `\n\nBefore retrying: ${s.tap}` : '';
+    note(`"${s.title}" failed. Waiting for Retry or Stop.`, 'err');
+    if (!(await ask(`${s.title} failed`, `${r.error}\n\nCheck the phone's screen and cable.${tap}`, { ok: 'Retry', cancel: 'Stop', focusCancel: true }))) return r;
+  }
+}
+
 async function call(name, args, li) {
   if (busy) return null;
   setBusy(true);
@@ -141,7 +154,7 @@ function renderSteps() {
 
     const run = async () => {
       if (s.confirm && !(await ask(s.title, s.confirm))) return false;
-      const r = await call(s.id, s.picker ? pickedBuild() : {}, li);
+      const r = await callWithRetry(s, s.picker ? pickedBuild : {}, li);
       if (!r) return false;
       if (!r.ok) { result.textContent = '✖ ' + r.error; return false; }
       result.textContent = typeof r.result === 'string' ? r.result : s.id === 'susfsCheck' ? describeSusfs(r.result) : describeBuild(r.result);
@@ -169,7 +182,7 @@ function renderAdvanced() {
     li.append(result);
     li.querySelector('button').onclick = async () => {
       if (s.confirm && !(await ask(s.title, s.confirm))) return;
-      const r = await call(s.id, {}, li);
+      const r = await callWithRetry(s, {}, li);
       if (!r) return;
       result.textContent = r.ok ? r.result : '✖ ' + r.error;
     };
@@ -314,6 +327,14 @@ async function renderSettings() {
   }
 }
 
+// What the silence means depends on how far the transfer got.
+function sideloadStall({ secs, pct }) {
+  const again = 'Stopping it means running this step again.';
+  if (pct >= 45) return [`Sideload quiet at ${pct}%`, `The pause near 47% is normal while the phone installs, but it has lasted ${secs} seconds. If the phone's screen shows it is still working, keep waiting.\n\n${again}`];
+  const where = pct == null ? 'before the transfer started' : `at ${pct}%`;
+  return ['Sideload looks stuck', `No new output for ${secs} seconds, ${where}. This is not the usual pause near 47%: check the cable and the phone's screen.\n\n${again}`];
+}
+
 tb.onLog(log);
 // A flash or sideload that looks stuck: ask whether to stop it. `null` means it ended or moved, so the question goes away.
 tb.onStall(async (p) => {
@@ -321,9 +342,7 @@ tb.onStall(async (p) => {
   if (!p) return open?.close();
   if (open) return;
   const [title, body, ok] = p.kind === 'sideload'
-    ? ['Sideload looks stuck', `No new output for ${p.secs} seconds. Waiting near 47% while the phone installs is normal, so check the phone's screen first.
-
-Stopping it means running this step again.`, 'Stop the sideload']
+    ? [...sideloadStall(p), 'Stop the sideload']
     : ['Flash looks stuck', `The flash has been running for ${p.secs} seconds; it normally takes a few. Check the phone's screen.
 
 Stopping it can leave the partition half written: you then restart the phone into the bootloader and run the step again.`, 'Stop the flash'];
@@ -350,7 +369,10 @@ $('latest').onclick = async () => {
   }
   if (r?.ok) note(describeBuild(r.result), r.result.majorChange ? 'err' : 'ok');
 };
-$('cancel').onclick = () => tb.cancel();
+$('cancel').onclick = () => {
+  cancelPressed = true;
+  tb.cancel();
+};
 $('clear').onclick = () => ($('log').textContent = '');
 $('openRoot').onclick = () => tb.openRoot();
 $('runScript').onclick = () => tb.runScript();

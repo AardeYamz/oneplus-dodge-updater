@@ -31,7 +31,10 @@ const PIPE_DRAIN: Duration = Duration::from_millis(500);
 // The UI offers to stop a command that looks stuck. A flash normally takes seconds, so it is timed from its start. A sideload
 // takes minutes and sits silent near 47% while the phone installs, so it is timed from its last output.
 const FLASH_STALL: Duration = Duration::from_secs(30);
-const SIDELOAD_STALL: Duration = Duration::from_secs(150); // a ROM install has been silent for 147 s
+const SIDELOAD_STALL: Duration = Duration::from_secs(150); // stopped partway through the transfer
+const INSTALL_STALL: Duration = Duration::from_secs(360); // the pause near 47%: a ROM install has been silent for 160 s
+/// From this percentage on, silence means the phone is installing what it has read.
+const INSTALL_PCT: u64 = 45;
 const STALL_AGAIN: Duration = Duration::from_secs(120); // after "Keep waiting" on either prompt
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -112,9 +115,10 @@ impl Toolbox {
         let mut since = started;
         let (mut last_output, mut longest_silence) = (started, Duration::ZERO);
         let mut warn_after = if watch == Some("flash") { FLASH_STALL } else { SIDELOAD_STALL };
+        let mut pct = None; // the last percentage adb sideload printed
         loop {
             if let Some(kind) = watch.filter(|_| exited_at.is_none() && since.elapsed() >= warn_after) {
-                let _ = self.app.emit("stall", json!({ "kind": kind, "secs": since.elapsed().as_secs() }));
+                let _ = self.app.emit("stall", json!({ "kind": kind, "secs": since.elapsed().as_secs(), "pct": pct }));
                 warn_after = since.elapsed() + STALL_AGAIN;
             }
             let chunk = match rx.recv_timeout(POLL) {
@@ -142,10 +146,12 @@ impl Toolbox {
                 last_output = Instant::now();
                 if watch == Some("sideload") {
                     since = Instant::now();
-                    warn_after = SIDELOAD_STALL;
+                    let done = percent(&text);
+                    pct = done.or(pct);
+                    warn_after = sideload_stall(pct);
                     let _ = self.app.emit("stall", Value::Null); // it moved again
                     // `adb sideload` prints "serving: 'x.zip' (~47%)"; show that instead of an empty bar.
-                    if let Some(done) = percent(&text) {
+                    if let Some(done) = done {
                         let label = args.last().map(|a| file_name(Path::new(a))).unwrap_or_default();
                         self.progress(json!({ "label": label, "done": done, "total": 100 }));
                     }
@@ -167,7 +173,7 @@ impl Toolbox {
                 pending.push_str(&tail);
             }
         }
-        if !pending.is_empty() {
+        if !quiet && !pending.is_empty() {
             self.log(&pending, "out");
         }
         let child = if quiet { local } else { lock(&self.running).take() };
@@ -251,6 +257,11 @@ fn percent(text: &str) -> Option<u64> {
     digits.parse().ok().filter(|p| *p <= 100)
 }
 
+/// How long a sideload may stay silent before the page asks whether it is stuck.
+fn sideload_stall(pct: Option<u64>) -> Duration {
+    if pct.is_some_and(|p| p >= INSTALL_PCT) { INSTALL_STALL } else { SIDELOAD_STALL }
+}
+
 /// One timings.csv line. The action is quoted, so its own double quotes become single ones.
 fn csv_row(now: u64, what: &str, took: &str, silence: &str, code: &str) -> String {
     format!("{now},\"{}\",{took},{silence},{code}\n", what.replace('"', "'"))
@@ -297,6 +308,13 @@ mod tests {
         assert_eq!(percent("(~100%)"), Some(100));
         assert_eq!(percent("Total xfer: 1.00x\n"), None);
         assert_eq!(percent("(~250%)"), None);
+    }
+
+    #[test]
+    fn the_install_pause_gets_longer_before_a_warning() {
+        assert_eq!(sideload_stall(None), SIDELOAD_STALL);
+        assert_eq!(sideload_stall(Some(20)), SIDELOAD_STALL);
+        assert_eq!(sideload_stall(Some(47)), INSTALL_STALL);
     }
 
     #[test]
