@@ -227,7 +227,7 @@ impl Toolbox {
             Step::FlashLineageRecovery => self.flash_lineage_recovery().map(Value::from),
             Step::SideloadRom => self.sideload_rom().map(Value::from),
             Step::SideloadGapps => self.sideload_gapps().map(Value::from),
-            Step::WaitBoot => self.wait_boot().map(|_| format!("Booted: {}", self.prop("ro.lineage.version")).into()),
+            Step::WaitBoot => self.wait_boot().map(|_| format!("Booted: {}", self.prop(&self.version_prop())).into()),
             Step::FlashFox => self.flash_fox().map(Value::from),
             Step::PushInitBoot => self.push_init_boot().map(Value::from),
             Step::PullAndFlashKsu => self.pull_and_flash_ksu().map(Value::from),

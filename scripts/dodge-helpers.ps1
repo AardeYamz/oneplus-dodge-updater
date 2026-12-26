@@ -1,4 +1,4 @@
-# Shared by update-lineage.ps1 and scripts/test-helpers.ps1. Dot-source it; it only defines functions.
+# Shared by update-lineage.ps1 and scripts/test-helpers.ps1. Dot-source it; it only defines functions and profile defaults.
 # $ErrorActionPreference does not stop on a failed native command, so every adb/fastboot call that changes the phone goes through here.
 function Invoke-Native {
   param([string]$Tool, [Parameter(ValueFromRemainingArguments)][string[]]$ToolArgs)
@@ -37,12 +37,36 @@ function Get-Download($url, $out, $sha256) {
     if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part }
   }
 }
-# Refuse to flash unless exactly one device is attached and it is the dodge.
-# The phone never calls itself just "dodge": ro.product.device is the OnePlus codename (the OTA's pre-device list),
-# and the bootloader's "product" is the SoC board, "sun", which other SM8750 phones share.
-$AdbDevices = 'dodge', 'OP5D55L1', 'OP5D0DL1'
-$FastbootProducts = $AdbDevices + 'sun'
-function Assert-Dodge {
+
+# Device profile used by Assert-Device: the caller sets $Device (codename), $AdbDevices (accepted ro.product.device
+# values) and $FastbootProducts (accepted `fastboot getvar product` values; the bootloader reports the SoC board name,
+# e.g. "sun"). update-lineage.ps1 resolves them from its parameters, env vars or .env; tests set them directly.
+
+# Match a ROM zip name against a pattern: {version} (15 or 15.0), {date} (yyyyMMdd), {device} (the codename) and
+# * wildcards. Returns @{ Version = ...; Date = ... } or $null. Only plain file names match (no path separators),
+# the same rule toolbox/src/parse.rs applies.
+function Get-RomMatch([string]$Pattern, [string]$Name, [string]$Device) {
+  if ($Name -cnotmatch '^[A-Za-z0-9._-]+$') { return $null }
+  $rx = '^'
+  for ($i = 0; $i -lt $Pattern.Length; ) {
+    $rest = $Pattern.Substring($i)
+    if ($rest.StartsWith('{version}')) { $rx += '(?<version>\d+(?:\.\d+)?)'; $i += 9 }
+    elseif ($rest.StartsWith('{date}')) { $rx += '(?<date>\d{8})'; $i += 6 }
+    elseif ($rest.StartsWith('{device}')) { $rx += [regex]::Escape($Device); $i += 8 }
+    elseif ($Pattern[$i] -eq '*') { $rx += '.*'; $i++ }
+    else { $rx += [regex]::Escape([string]$Pattern[$i]); $i++ }
+  }
+  $rx += '$'
+  $m = [regex]::Match($Name, $rx)
+  if (-not $m.Success) { return $null }
+  $version = $m.Groups['version'].Value
+  $date = $m.Groups['date'].Value
+  if (-not $version -or $date.Length -ne 8) { return $null }
+  [pscustomobject]@{ Version = $version; Date = $date }
+}
+
+# Refuse to flash unless exactly one device is attached and it is the configured device.
+function Assert-Device {
   $ErrorActionPreference = 'Continue'
   $adbList = @(adb devices 2>&1 | Where-Object { $_ -match '^\S+\s+(device|recovery|sideload|unauthorized|offline|bootloader)\s*$' })
   $fbList = @(fastboot devices 2>&1 | Where-Object { $_ -match '^\S+\s+fastboot\s*$' })
@@ -57,8 +81,8 @@ function Assert-Dodge {
     $product = "$(adb shell getprop ro.product.device)".Trim()
     $allowed = $AdbDevices
   }
-  if (-not $product) { throw "Could not read the device model. Refusing to flash (expected dodge)." }
-  if ($product -cnotin $allowed) { throw "Attached device is '$product', not dodge. Refusing to flash." }
+  if (-not $product) { throw "Could not read the device model. Refusing to flash (expected $Device)." }
+  if ($product -cnotin $allowed) { throw "Attached device is '$product', not $Device. Refusing to flash." }
 }
 function Wait-Fastboot {
   $ErrorActionPreference = 'Continue'
@@ -69,8 +93,8 @@ function Wait-Fastboot {
   throw 'The phone never appeared in fastboot.'
 }
 function Enter-Bootloader {
-  Assert-Dodge
+  Assert-Device
   Invoke-Native adb reboot bootloader
   Wait-Fastboot
-  Assert-Dodge
+  Assert-Device
 }

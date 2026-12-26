@@ -8,10 +8,8 @@ use crate::util::{err, file_name, path_str, R};
 use serde_json::{json, Map, Value};
 use std::{fs, io::Read, path::Path};
 
-/// Prebuilt KernelSU-Next + SUSFS kernels for LineageOS on dodge, one release per kernel commit.
-const RELEASES: &str = "https://api.github.com/repos/hot-YUser/OP13_AOSP_KernelSU_SUSFS/releases?per_page=30";
 /// Scratch folder on the phone for the repack.
-const WORK: &str = "/data/local/tmp/dodge-susfs";
+const WORK: &str = "/data/local/tmp/toolbox-susfs";
 const MAGISKBOOT: &str = "/data/adb/ksu/bin/magiskboot";
 
 impl Toolbox {
@@ -103,11 +101,12 @@ impl Toolbox {
             return Err(format!("The boot backup is not kernel {version} (from before an update?). Run \"Back up boot\" again."));
         }
 
+        let url = self.susfs_releases();
         let releases: Value = serde_json::from_reader(
-            self.http.get(RELEASES).header("User-Agent", "dodge-toolbox").call().map_err(err)?.into_body().into_reader(),
+            self.http.get(&url).header("User-Agent", "dodge-toolbox").call().map_err(err)?.into_body().into_reader(),
         )
         .map_err(err)?;
-        let file: RemoteFile = parse::pick_susfs_release(&releases, &version, &commit)?;
+        let file: RemoteFile = parse::pick_susfs_release(&releases, &version, &commit, &self.rom_name())?;
         let dir = self.artifact(&["susfs"]);
         fs::create_dir_all(&dir).map_err(err)?;
         let zip = dir.join(&file.filename);
@@ -166,8 +165,8 @@ impl Toolbox {
             return Err(format!("{} has no susfs marker — refusing to flash (is this really a SUSFS kernel?).", file_name(&boot)));
         }
         let ver = parse::vermagic(&data);
-        let kmi = self.s("kmi");
-        let want = kmi.split('-').nth(1).unwrap_or_default(); // android15-6.6 -> 6.6
+        let kmi = self.kmi();
+        let want = parse::kmi_version(&kmi); // android15-6.6 -> 6.6
         if let Some(v) = &ver {
             self.log(v, "info");
             if !want.is_empty() && !v.starts_with(&format!("vermagic={want}.")) {
@@ -230,7 +229,11 @@ impl Toolbox {
         let version = self.su("/data/adb/ksud susfs version");
         let features = self.su("/data/adb/ksud susfs features");
         let supported = parse::susfs_supported(&support, &version);
-        let mgr = self.adb(&["shell", "dumpsys", "package", "com.rifsxd.ksunext"], true).out;
+        let pkg = self.ksu_package();
+        if !pkg.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+            return Err(format!("The ksuPackage setting is not a package name: '{pkg}'."));
+        }
+        let mgr = self.adb(&["shell", "dumpsys", "package", &pkg], true).out;
         let manager = parse::pkg_version_code(&mgr);
         let dirs = parse::module_dirs(&self.su("ls -1 /data/adb/modules 2>/dev/null"));
         let mounted: usize = self.su("grep -c -e /data/adb/modules /proc/self/mountinfo").trim().parse().unwrap_or(0);
@@ -240,7 +243,7 @@ impl Toolbox {
             warnings.push("susfs is not active. If it was before, an OTA has overwritten boot — run \"Flash SUSFS boot\" again.".to_string());
         }
         if manager.is_none() {
-            warnings.push("KernelSU-Next manager app not found (com.rifsxd.ksunext).".to_string());
+            warnings.push(format!("KernelSU-Next manager app not found ({pkg})."));
         }
         if supported && dirs > 0 && mounted == 0 {
             warnings.push(format!(
