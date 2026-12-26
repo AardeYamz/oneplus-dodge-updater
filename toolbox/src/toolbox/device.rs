@@ -1,4 +1,4 @@
-//! Device state, the "is this really a dodge, and only one of them" guard, and the waits that every flash path needs.
+//! Device state, the "is this really the configured device, and only one of them" guard, and the waits every flash path needs.
 use crate::parse;
 use crate::toolbox::proc::{must, Out};
 use crate::toolbox::Toolbox;
@@ -96,8 +96,8 @@ impl Toolbox {
         self.adb(&["shell", "getprop", name], true).out.trim().to_string()
     }
 
-    /// Refuse to continue unless exactly one device is attached and it is a `dodge`. Every flash path goes through
-    /// `to_bootloader`, which calls this before it reboots the phone and again once it is in fastboot.
+    /// Refuse to continue unless exactly one device is attached and it is in the configured allow-lists. Every flash
+    /// path goes through `to_bootloader`, which calls this before it reboots the phone and again once it is in fastboot.
     pub(crate) fn guard_device(&self) -> R<()> {
         if self.dry_run() {
             return Ok(()); // the guard is about the phone, and no command reaches it
@@ -113,10 +113,11 @@ impl Toolbox {
         } else {
             Some(self.prop("ro.product.device")).filter(|p| !p.is_empty())
         };
+        let expected = self.device();
         match product {
-            Some(p) if parse::is_dodge(&p, fastboot) => Ok(()),
-            Some(p) => Err(format!("Attached device is '{p}', not dodge. Refusing to flash.")),
-            None => Err("Could not read the device model. Refusing to flash (expected dodge).".into()),
+            Some(p) if self.is_expected_device(&p, fastboot) => Ok(()),
+            Some(p) => Err(format!("Attached device is '{p}', not {expected}. Refusing to flash.")),
+            None => Err(format!("Could not read the device model. Refusing to flash (expected {expected}).")),
         }
     }
 

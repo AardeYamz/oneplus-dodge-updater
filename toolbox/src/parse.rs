@@ -41,27 +41,131 @@ pub fn valid_build_date(build: &str) -> bool {
     build.len() == 8 && build.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// True when the phone already reports this nightly: `current` (ro.lineage.version) contains "<major>.<minor>-<date>",
-/// the same test scripts/update-lineage.ps1 uses. An unknown filename is never "installed".
-pub fn already_installed(current: &str, filename: &str) -> bool {
-    let want: Vec<&str> = filename.split('-').skip(1).take(2).collect();
-    let is_version = |v: &str| v.split('.').count() == 2 && v.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-    want.len() == 2 && is_version(want[0]) && valid_build_date(want[1]) && current.contains(&want.join("-"))
+/// True when the phone already reports this build: `current` (the ROM's version property) contains "<version>-<date>",
+/// the same test scripts/update-lineage.ps1 uses. An empty value or a bad date is never "installed".
+pub fn already_installed(current: &str, version: &str, date: &str) -> bool {
+    !current.is_empty() && !version.is_empty() && valid_build_date(date) && current.contains(&format!("{version}-{date}"))
 }
 
-/// "lineage-23.0-20261105-nightly-dodge-signed.zip" -> ("23", "20261105"). Was `/lineage-(\d+)\.(\d+)-(\d{8})/`.
-pub fn lineage_version(filename: &str) -> Option<(String, String)> {
-    fn digits(s: &str) -> usize {
-        s.bytes().take_while(u8::is_ascii_digit).count()
+/// True when the installed version string is in the same major release as `version` ("23.0" and "23.0-2026...").
+/// The major number must be a whole alphanumeric token of `current`, so 24 does not match 124 or 2.4.
+pub fn major_matches(current: &str, version: &str) -> bool {
+    let major = version.split('.').next().unwrap_or_default();
+    !major.is_empty() && current.split(|c: char| !c.is_ascii_alphanumeric()).any(|part| part == major)
+}
+
+/// One piece of a ROM zip pattern: literal text, `*` (any characters), `{version}` (15 or 15.0), `{date}` (yyyyMMdd)
+/// or `{device}` (the device codename).
+#[derive(Clone, Copy)]
+enum Pat {
+    Lit(char),
+    Any,
+    Version,
+    Date,
+    Device,
+}
+
+fn pattern_tokens(pattern: &str) -> Vec<Pat> {
+    let mut out = Vec::new();
+    let mut rest = pattern;
+    while let Some(c) = rest.chars().next() {
+        if let Some(r) = rest.strip_prefix("{version}") {
+            out.push(Pat::Version);
+            rest = r;
+        } else if let Some(r) = rest.strip_prefix("{date}") {
+            out.push(Pat::Date);
+            rest = r;
+        } else if let Some(r) = rest.strip_prefix("{device}") {
+            out.push(Pat::Device);
+            rest = r;
+        } else if c == '*' {
+            out.push(Pat::Any);
+            rest = &rest[1..];
+        } else {
+            out.push(Pat::Lit(c));
+            rest = &rest[c.len_utf8()..];
+        }
     }
-    filename.match_indices("lineage-").find_map(|(i, _)| {
-        let s = &filename[i + 8..];
-        let major = digits(s);
-        let s2 = s[major..].strip_prefix('.')?;
-        let minor = digits(s2);
-        let s3 = s2[minor..].strip_prefix('-')?;
-        (major > 0 && minor > 0 && digits(s3) >= 8).then(|| (s[..major].to_string(), s3[..8].to_string()))
-    })
+    out
+}
+
+/// Matches `tokens` against `text` and returns the captured (version, date); either is empty when the pattern has no
+/// such token. `*` backtracks, so later literals and tokens can still match.
+fn match_tokens(tokens: &[Pat], text: &str, device: &str) -> Option<(String, String)> {
+    let Some((tok, rest)) = tokens.split_first() else {
+        return text.is_empty().then(|| (String::new(), String::new()));
+    };
+    match *tok {
+        Pat::Lit(c) => {
+            let tail = text.strip_prefix(c)?;
+            match_tokens(rest, tail, device)
+        }
+        Pat::Device => {
+            let tail = text.strip_prefix(device)?;
+            match_tokens(rest, tail, device)
+        }
+        Pat::Any => (0..=text.len())
+            .filter(|&i| text.is_char_boundary(i))
+            .find_map(|i| match_tokens(rest, &text[i..], device)),
+        Pat::Date => {
+            let head = text.get(..8)?;
+            if !head.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let (version, _) = match_tokens(rest, &text[8..], device)?;
+            Some((version, head.to_string()))
+        }
+        Pat::Version => {
+            let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+            if digits == 0 {
+                return None;
+            }
+            // Longest first: all leading digits plus a ".digits" minor when there is one, then shorter digit runs.
+            let mut ends = Vec::new();
+            if let Some(minor) = text[digits..].strip_prefix('.') {
+                let m = minor.bytes().take_while(u8::is_ascii_digit).count();
+                if m > 0 {
+                    ends.push(digits + 1 + m);
+                }
+            }
+            ends.extend((1..=digits).rev());
+            ends.into_iter().find_map(|end| {
+                let (_, date) = match_tokens(rest, &text[end..], device)?;
+                Some((text[..end].to_string(), date))
+            })
+        }
+    }
+}
+
+/// A plain file name (letters, digits, `.`, `_`, `-`): no folder separators.
+fn plain_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+/// The (version, date) in a ROM zip name that matches `pattern`, e.g. `lineage-{version}-{date}-*-signed.zip`.
+/// Only plain file names match (`plain_name`), so a matched name cannot leave its folder.
+pub fn rom_version(pattern: &str, filename: &str, device: &str) -> Option<(String, String)> {
+    if !plain_name(filename) {
+        return None;
+    }
+    let (version, date) = match_tokens(&pattern_tokens(pattern), filename, device)?;
+    (!version.is_empty() && valid_build_date(&date)).then_some((version, date))
+}
+
+/// A comma or whitespace separated setting value, without empty items.
+pub fn list(value: &str) -> Vec<String> {
+    value.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).map(str::to_string).collect()
+}
+
+/// The kernel version part of a KernelSU KMI: "android15-6.6" -> "6.6".
+pub fn kmi_version(kmi: &str) -> &str {
+    let k = kmi.trim();
+    k.rsplit_once('-').map_or(k, |(_, v)| v)
+}
+
+/// A patched-image glob that is safe inside an adb shell argument: plain file name characters and `*` only.
+pub fn safe_glob(pattern: &str) -> bool {
+    !pattern.is_empty() && pattern.bytes().all(|b| b.is_ascii_alphanumeric() || b"._*-".contains(&b))
 }
 
 /// Splits a command line on whitespace, keeping "quoted parts" together and dropping their quotes.
@@ -146,38 +250,37 @@ pub struct Release {
     pub images: Vec<RemoteFile>, // in the order of IMAGES
 }
 
-pub const IMAGES: [&str; 3] = ["recovery.img", "init_boot.img", "build-manifest.xml"];
-
-/// A ROM zip name that stays inside artifacts\lineage: it is joined to that folder, so no separators.
-fn is_rom_name(n: &str) -> bool {
-    n.starts_with("lineage-") && n.ends_with("-signed.zip") && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-}
-
-/// Picks the newest build (or the one dated `date`, yyyyMMdd) from `/api/v2/devices/<device>/builds`.
-pub fn pick_release(builds: &Value, date: &str) -> Result<Release, String> {
+/// Picks the newest build (or the one dated `date`, yyyyMMdd) from a LineageOS-style build API response.
+/// `pattern` and `device` identify the ROM zip (`rom_version`); `images` are the other files each build must publish.
+pub fn pick_release(builds: &Value, date: &str, pattern: &str, device: &str, images: &[String]) -> Result<Release, String> {
     let file = |f: &Value| {
         let s = |k: &str| f[k].as_str().unwrap_or_default().to_string();
         let r = RemoteFile { filename: s("filename"), url: s("url"), sha256: s("sha256").to_lowercase(), size: f["size"].as_u64().unwrap_or(0) };
         let hashed = r.sha256.len() == 64 && r.sha256.bytes().all(|b| b.is_ascii_hexdigit());
         (hashed && !r.url.is_empty()).then_some(r)
     };
-    let needle = format!("-{date}-");
     let mut list: Vec<&Value> = builds.as_array().map(|a| a.iter().collect()).unwrap_or_default();
     list.sort_by_key(|b| std::cmp::Reverse(b["datetime"].as_u64().unwrap_or(0)));
     for b in list {
         let files = b["files"].as_array().map(Vec::as_slice).unwrap_or_default();
         let Some(rom) = files.iter().find(|f| {
-            f["filename"].as_str().is_some_and(|n| is_rom_name(n) && (date.is_empty() || n.contains(&needle)))
+            f["filename"]
+                .as_str()
+                .and_then(|n| rom_version(pattern, n, device))
+                .is_some_and(|(_, d)| date.is_empty() || d == date)
         }) else {
             continue;
         };
         let rom = file(rom).ok_or("The API lists no usable SHA-256 for the ROM zip.")?;
-        let images = IMAGES
+        let images = images
             .iter()
-            .map(|&want| {
+            .map(|want| {
+                if !plain_name(want) {
+                    return Err(format!("'{want}' is not a plain image file name."));
+                }
                 files
                     .iter()
-                    .find(|f| f["filename"].as_str() == Some(want))
+                    .find(|f| f["filename"].as_str() == Some(want.as_str()))
                     .and_then(file)
                     .ok_or_else(|| format!("The API lists no usable SHA-256 for {want}."))
             })
@@ -187,15 +290,15 @@ pub fn pick_release(builds: &Value, date: &str) -> Result<Release, String> {
     Err("Build not found in the API response.".into())
 }
 
-/// Every nightly the API lists, newest first, as (yyyyMMdd, ROM filename, size).
-pub fn list_builds(builds: &Value) -> Vec<(String, String, u64)> {
+/// Every build the API lists, newest first, as (yyyyMMdd, ROM filename, size).
+pub fn list_builds(builds: &Value, pattern: &str, device: &str) -> Vec<(String, String, u64)> {
     let mut list: Vec<&Value> = builds.as_array().map(|a| a.iter().collect()).unwrap_or_default();
     list.sort_by_key(|b| std::cmp::Reverse(b["datetime"].as_u64().unwrap_or(0)));
     list.iter()
         .filter_map(|b| {
             b["files"].as_array()?.iter().find_map(|f| {
-                let name = f["filename"].as_str().filter(|n| n.starts_with("lineage-") && n.ends_with("-signed.zip"))?;
-                let (_, date) = lineage_version(name)?;
+                let name = f["filename"].as_str()?;
+                let (_, date) = rom_version(pattern, name, device)?;
                 Some((date, name.to_string(), f["size"].as_u64().unwrap_or(0)))
             })
         })
@@ -234,10 +337,10 @@ pub fn linux_version(data: &[u8]) -> Option<String> {
     })
 }
 
-/// The newest KernelSU-Next + SUSFS zip in GitHub's release list built for this kernel version and LineageOS commit.
-/// The release notes name the commit as "`LineageOS` @ `<sha>`". An asset without a published SHA-256 is not used.
-pub fn pick_susfs_release(releases: &Value, version: &str, commit: &str) -> Result<RemoteFile, String> {
-    const MARK: &str = "`LineageOS` @ `";
+/// The newest KernelSU-Next + SUSFS zip in GitHub's release list built for this kernel version and `rom_name` commit.
+/// The release notes name the commit as "`<rom_name>` @ `<sha>`". An asset without a published SHA-256 is not used.
+pub fn pick_susfs_release(releases: &Value, version: &str, commit: &str, rom_name: &str) -> Result<RemoteFile, String> {
+    let mark = format!("`{rom_name}` @ `");
     let ksun = format!("-{version}-KernelSU-Next_");
     releases
         .as_array()
@@ -245,7 +348,7 @@ pub fn pick_susfs_release(releases: &Value, version: &str, commit: &str) -> Resu
         .flatten()
         .filter(|r| {
             let body = r["body"].as_str().unwrap_or_default();
-            let built = body.split_once(MARK).and_then(|(_, rest)| rest.split('`').next()).unwrap_or_default();
+            let built = body.split_once(&mark).and_then(|(_, rest)| rest.split('`').next()).unwrap_or_default();
             r["draft"] != true && built.len() >= 7 && (commit.starts_with(built) || built.starts_with(commit))
         })
         .flat_map(|r| r["assets"].as_array().into_iter().flatten())
@@ -324,11 +427,34 @@ pub fn device_count(out: &str) -> usize {
         .count()
 }
 
-/// Whether `ro.product.device` (adb) or the bootloader's `product` (fastboot) belongs to a OnePlus 13. The phone
-/// reports its OnePlus codename (the OTA's pre-device list) over adb, and the SoC board "sun" in the bootloader,
-/// which other SM8750 phones share.
-pub fn is_dodge(product: &str, fastboot: bool) -> bool {
-    matches!(product, "dodge" | "OP5D55L1" | "OP5D0DL1") || (fastboot && product == "sun")
+/// Default device names for the OnePlus 13 (dodge). The bootloader reports the SoC board "sun", which other
+/// SM8750 phones share, so "sun" is allowed in fastboot only.
+pub const DODGE_ADB_DEVICES: &str = "dodge,OP5D55L1,OP5D0DL1";
+pub const DODGE_FASTBOOT_PRODUCTS: &str = "dodge,OP5D55L1,OP5D0DL1,sun";
+
+/// The adb and fastboot allow-lists for `device` from the configured strings. Empty lists, or lists still equal to
+/// the dodge defaults while another codename is configured, follow `device` (fastboot also gets "sun" for dodge),
+/// so changing only the codename works. Explicit custom lists are kept as they are.
+pub fn device_lists(device: &str, aliases: &str, fastboot_products: &str) -> (Vec<String>, Vec<String>) {
+    let dodge = device == "dodge";
+    let mut adb = list(aliases);
+    if adb.is_empty() || (!dodge && adb == list(DODGE_ADB_DEVICES)) {
+        adb = vec![device.to_string()];
+    }
+    let mut fastboot = list(fastboot_products);
+    if fastboot.is_empty() || (!dodge && fastboot == list(DODGE_FASTBOOT_PRODUCTS)) {
+        fastboot = adb.clone();
+        if dodge && !fastboot.iter().any(|p| p == "sun") {
+            fastboot.push("sun".to_string());
+        }
+    }
+    (adb, fastboot)
+}
+
+/// Whether `ro.product.device` (adb) or the bootloader's `product` (fastboot) is in the configured allow-list.
+pub fn device_allowed(product: &str, fastboot: bool, adb_aliases: &[String], fastboot_products: &[String]) -> bool {
+    let list = if fastboot { fastboot_products } else { adb_aliases };
+    !product.is_empty() && list.iter().any(|p| p == product)
 }
 
 /// `fastboot getvar product` prints "product: sun" (to stderr) followed by "Finished. Total time: ...".
@@ -336,9 +462,9 @@ pub fn fastboot_product(out: &str) -> Option<String> {
     out.lines().find_map(|l| l.trim().strip_prefix("product:").map(|v| v.trim().to_string())).filter(|v| !v.is_empty())
 }
 
-/// The patched image KernelSU-Next wrote for this build: the newest candidate from `stat -c '%Y %n'` lines whose
+/// The patched image KernelSU-Next wrote for this build: the newest `pattern` match from `stat -c '%Y %n'` lines whose
 /// mtime is at or after `pushed_at` (device clock, seconds). Older leftovers from earlier builds are refused.
-pub fn newest_patched(listing: &str, pushed_at: u64) -> Result<String, String> {
+pub fn newest_patched(listing: &str, pushed_at: u64, pattern: &str) -> Result<String, String> {
     let mut all = 0;
     let mut best: Option<(u64, &str)> = None;
     for line in listing.lines() {
@@ -354,9 +480,9 @@ pub fn newest_patched(listing: &str, pushed_at: u64) -> Result<String, String> {
     }
     match best {
         Some((_, path)) => Ok(path.to_string()),
-        None if all == 0 => Err("No kernelsu_next_patched_*.img in /sdcard/Download.".into()),
+        None if all == 0 => Err(format!("No {pattern} in /sdcard/Download.")),
         None => Err(format!(
-            "Only kernelsu_next_patched_*.img files older than this build's init_boot push were found ({all}). Patch the pushed init_boot again."
+            "Only {pattern} files older than this build's init_boot push were found ({all}). Patch the pushed init_boot again."
         )),
     }
 }
@@ -365,11 +491,41 @@ pub fn newest_patched(listing: &str, pushed_at: u64) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    const PATTERN: &str = "lineage-{version}-{date}-*-signed.zip";
+    const DEVICE: &str = "dodge";
+    const IMAGES: [&str; 3] = ["recovery.img", "init_boot.img", "build-manifest.xml"];
+
+    fn image_list() -> Vec<String> {
+        IMAGES.iter().map(|s| s.to_string()).collect()
+    }
+
     #[test]
     fn rom_names_cannot_leave_their_folder() {
-        assert!(is_rom_name("lineage-23.0-20261201-nightly-dodge-signed.zip"));
-        assert!(!is_rom_name("lineage-23.0-20261201-/../../x-signed.zip"));
-        assert!(!is_rom_name("lineage-23.0-20261201-..\\x-signed.zip"));
+        let any = "*{version}-{date}*";
+        assert!(rom_version(PATTERN, "lineage-23.0-20261201-nightly-dodge-signed.zip", DEVICE).is_some());
+        assert!(rom_version(any, "lineage-23.0-20261201-/../../x-signed.zip", DEVICE).is_none());
+        assert!(rom_version(any, "lineage-23.0-20261201-..\\x-signed.zip", DEVICE).is_none());
+    }
+
+    #[test]
+    fn rom_patterns_read_version_and_date() {
+        assert_eq!(
+            rom_version(PATTERN, "lineage-24.0-20261201-nightly-dodge-signed.zip", DEVICE),
+            Some(("24.0".into(), "20261201".into()))
+        );
+        assert_eq!(
+            rom_version("PixelOS_{device}-{version}-{date}-*.zip", "PixelOS_dodge-15-20250102-1234.zip", DEVICE),
+            Some(("15".into(), "20250102".into()))
+        );
+        assert_eq!(
+            rom_version("crDroidAndroid-{version}-{device}-{date}-v*.zip", "crDroidAndroid-15.0-dodge-20250102-v11.2.zip", DEVICE),
+            Some(("15.0".into(), "20250102".into()))
+        );
+        assert_eq!(rom_version(PATTERN, "lineage-24.0-2026121-nightly-dodge-signed.zip", DEVICE), None);
+        assert_eq!(rom_version(PATTERN, "PixelOS_dodge-15-20250102-1234.zip", DEVICE), None);
+        assert_eq!(rom_version("lineage-*.zip", "lineage-24.0-20261201-x.zip", DEVICE), None);
+        assert_eq!(rom_version("PixelOS_{device}-{version}-{date}-*.zip", "PixelOS_pixel-15-20250102-1234.zip", DEVICE), None);
+        assert_eq!(rom_version(PATTERN, "lineage-24.0-20261201-nightly-dodge-signed", DEVICE), None);
     }
 
     #[test]
@@ -382,13 +538,22 @@ mod tests {
 
     #[test]
     fn already_installed_matches_the_script_test() {
-        let file = "lineage-23.0-20261105-nightly-dodge-signed.zip";
-        assert!(already_installed("23.0-20261105-NIGHTLY-dodge", file));
-        assert!(already_installed("lineage-23.0-20261105-NIGHTLY-dodge", file));
-        assert!(!already_installed("23.0-20261104-NIGHTLY-dodge", file));
-        assert!(!already_installed("22.2-20261105-NIGHTLY-dodge", file));
-        assert!(!already_installed("", file));
-        assert!(!already_installed("23.0-20261105", "lineage-23-20261105-nightly-dodge-signed.zip"));
+        assert!(already_installed("23.0-20261105-NIGHTLY-dodge", "23.0", "20261105"));
+        assert!(already_installed("lineage-23.0-20261105-NIGHTLY-dodge", "23.0", "20261105"));
+        assert!(!already_installed("23.0-20261104-NIGHTLY-dodge", "23.0", "20261105"));
+        assert!(!already_installed("22.2-20261105-NIGHTLY-dodge", "23.0", "20261105"));
+        assert!(!already_installed("", "23.0", "20261105"));
+        assert!(!already_installed("23.0-2026110-x", "23.0", "2026110"));
+    }
+
+    #[test]
+    fn major_version_is_a_whole_token() {
+        assert!(major_matches("23.0-20261105-NIGHTLY-dodge", "23.0"));
+        assert!(major_matches("crDroidAndroid-15.0-20250102-dodge", "15.0"));
+        assert!(major_matches("lineage-24.0-20261201-nightly-dodge", "24"));
+        assert!(!major_matches("23.0-20261105-NIGHTLY-dodge", "24.0"));
+        assert!(!major_matches("124.0-20261105-dodge", "24.0"));
+        assert!(!major_matches("", "24.0"));
     }
 
     #[test]
@@ -403,9 +568,13 @@ mod tests {
             { "body": "`LineageOS` @ `0123456789`", "assets": [asset("AK3-6.6.164-KernelSU-Next_3-SUSFS.zip")] },
             { "body": "- `LineageOS` @ `2d6daf0b0`", "assets": [asset("AK3-6.6.164-BakaSU_1-SUSFS.zip"), asset("AK3-6.6.164-KernelSU-Next_2-SUSFS.zip")] },
         ]);
-        assert_eq!(pick_susfs_release(&releases, &version, &commit).unwrap().filename, "AK3-6.6.164-KernelSU-Next_2-SUSFS.zip");
-        assert!(pick_susfs_release(&releases, "6.6.144", &commit).is_err());
-        assert!(pick_susfs_release(&releases, &version, "fffffffffff").is_err());
+        assert_eq!(
+            pick_susfs_release(&releases, &version, &commit, "LineageOS").unwrap().filename,
+            "AK3-6.6.164-KernelSU-Next_2-SUSFS.zip"
+        );
+        assert!(pick_susfs_release(&releases, "6.6.144", &commit, "LineageOS").is_err());
+        assert!(pick_susfs_release(&releases, &version, "fffffffffff", "LineageOS").is_err());
+        assert!(pick_susfs_release(&releases, &version, &commit, "PixelOS").is_err());
     }
 
     #[test]
@@ -417,12 +586,6 @@ mod tests {
         assert!(!is_fastboot("< waiting for any device >\n"));
         assert_eq!(adb_version("Android Debug Bridge version 1.0.41\nVersion 36.0.0-13206524\nInstalled as x").as_deref(), Some("Version 36.0.0-13206524"));
         assert_eq!(adb_version("nothing"), None);
-    }
-
-    #[test]
-    fn filenames() {
-        assert_eq!(lineage_version("lineage-23.0-20261105-nightly-dodge-signed.zip"), Some(("23".into(), "20261105".into())));
-        assert_eq!(lineage_version("lineage-x.zip"), None);
     }
 
     #[test]
@@ -483,15 +646,29 @@ mod tests {
             serde_json::json!({ "datetime": t, "files": files })
         };
         let mut api = serde_json::json!([build(1, "20261110"), build(2, "20261117")]);
-        assert!(pick_release(&api, "").unwrap().rom.filename.contains("20261117"));
-        let old = pick_release(&api, "20261110").unwrap();
+        assert!(pick_release(&api, "", PATTERN, DEVICE, &image_list()).unwrap().rom.filename.contains("20261117"));
+        let old = pick_release(&api, "20261110", PATTERN, DEVICE, &image_list()).unwrap();
         assert!(old.rom.filename.contains("20261110"));
         assert_eq!(old.images.iter().map(|i| i.filename.as_str()).collect::<Vec<_>>(), IMAGES);
-        assert!(pick_release(&api, "20260101").is_err());
-        let dates: Vec<_> = list_builds(&api).into_iter().map(|b| b.0).collect();
+        assert!(pick_release(&api, "20260101", PATTERN, DEVICE, &image_list()).is_err());
+        let dates: Vec<_> = list_builds(&api, PATTERN, DEVICE).into_iter().map(|b| b.0).collect();
         assert_eq!(dates, ["20261117", "20261110"]);
+        // A configured image list needs only the files it names.
+        let two: Vec<String> = list("recovery.img, init_boot.img");
+        assert_eq!(pick_release(&api, "20261110", PATTERN, DEVICE, &two).unwrap().images.len(), 2);
+        // Another ROM source's zip name and file list work with its own pattern.
+        let pixel = serde_json::json!([{ "datetime": 3, "files": [
+            f("PixelOS_dodge-15-20250102-1234.zip"), f("recovery.img"), f("init_boot.img"),
+        ] }]);
+        let pixel_pattern = "PixelOS_{device}-{version}-{date}-*.zip";
+        assert!(pick_release(&pixel, "", pixel_pattern, DEVICE, &two).is_ok());
+        assert!(pick_release(&pixel, "20250102", pixel_pattern, "pixel", &two).is_err());
+        assert!(pick_release(&pixel, "", PATTERN, DEVICE, &two).is_err());
+        // Image names become local paths, so folder separators are refused.
+        let evil = list("recovery.img,../evil.img");
+        assert!(pick_release(&api, "20261110", PATTERN, DEVICE, &evil).unwrap_err().contains("plain"));
         api[1]["files"][2]["sha256"] = "".into(); // init_boot.img without a hash: refuse rather than skip the check
-        assert!(pick_release(&api, "").unwrap_err().contains("init_boot.img"));
+        assert!(pick_release(&api, "", PATTERN, DEVICE, &image_list()).unwrap_err().contains("init_boot.img"));
     }
 
     #[test]
@@ -501,12 +678,35 @@ mod tests {
         assert_eq!(env_line(r#"DODGE_DATA_ROOT = "X:\Dodge" "#), Some(("DODGE_DATA_ROOT".into(), r"X:\Dodge".into())));
         assert_eq!(env_line("# DODGE_PLATFORM_TOOLS="), None);
         assert_eq!(env_line("bad key=1"), None);
+        assert_eq!(kmi_version("android15-6.6"), "6.6");
+        assert_eq!(kmi_version("6.6"), "6.6");
+        assert!(safe_glob("kernelsu_next_patched_*.img"));
+        assert!(!safe_glob("../x*.img") && !safe_glob("x;reboot") && !safe_glob(""));
     }
 
     #[test]
-    fn identity() {
-        assert!(is_dodge("OP5D55L1", false) && is_dodge("OP5D0DL1", false) && is_dodge("sun", true));
-        assert!(!is_dodge("sun", false) && !is_dodge("pixel", true) && !is_dodge("", true));
+    fn device_allow_lists() {
+        let adb = list("dodge, OP5D55L1,OP5D0DL1");
+        let fastboot = list("dodge, OP5D55L1,OP5D0DL1,sun");
+        assert_eq!(adb, ["dodge", "OP5D55L1", "OP5D0DL1"]);
+        assert!(device_allowed("OP5D55L1", false, &adb, &fastboot) && device_allowed("sun", true, &adb, &fastboot));
+        assert!(!device_allowed("sun", false, &adb, &fastboot) && !device_allowed("pixel", true, &adb, &fastboot));
+        assert!(!device_allowed("", false, &adb, &fastboot));
+        let pixel = list("pixel");
+        let board = list("pixel,board");
+        assert!(device_allowed("pixel", false, &pixel, &board) && device_allowed("board", true, &pixel, &board));
+        assert!(!device_allowed("board", false, &pixel, &board));
+    }
+
+    #[test]
+    fn device_lists_follow_the_codename() {
+        let dodge = (list(DODGE_ADB_DEVICES), list(DODGE_FASTBOOT_PRODUCTS));
+        assert_eq!(device_lists("dodge", DODGE_ADB_DEVICES, DODGE_FASTBOOT_PRODUCTS), dodge);
+        assert_eq!(device_lists("dodge", "", ""), (list("dodge"), list("dodge,sun")));
+        assert_eq!(device_lists("pixel", DODGE_ADB_DEVICES, DODGE_FASTBOOT_PRODUCTS), (list("pixel"), list("pixel")));
+        assert_eq!(device_lists("pixel", "pixel,G9XYZ", "pixel,board"), (list("pixel,G9XYZ"), list("pixel,board")));
+        assert_eq!(device_lists("pixel", "pixel,G9XYZ", ""), (list("pixel,G9XYZ"), list("pixel,G9XYZ")));
+        assert_eq!(device_lists("pixel", "pixel,G9XYZ", DODGE_FASTBOOT_PRODUCTS), (list("pixel,G9XYZ"), list("pixel,G9XYZ")));
     }
 
     #[test]
@@ -538,12 +738,13 @@ mod tests {
 
     #[test]
     fn patched_image() {
+        let pat = "kernelsu_next_patched_*.img";
         let l = "100 /sdcard/Download/kernelsu_next_patched_a.img\n250 /sdcard/Download/kernelsu_next_patched_b.img\n";
-        assert_eq!(newest_patched(l, 200).as_deref(), Ok("/sdcard/Download/kernelsu_next_patched_b.img"));
-        assert_eq!(newest_patched(l, 250).as_deref(), Ok("/sdcard/Download/kernelsu_next_patched_b.img"));
-        assert!(newest_patched(l, 251).unwrap_err().contains("older"));
-        assert!(newest_patched("", 0).unwrap_err().starts_with("No kernelsu"));
-        assert!(newest_patched("stat: no such file\n", 0).is_err());
-        assert_eq!(newest_patched("300 /sdcard/Download/a b.img\n", 1).as_deref(), Ok("/sdcard/Download/a b.img"));
+        assert_eq!(newest_patched(l, 200, pat).as_deref(), Ok("/sdcard/Download/kernelsu_next_patched_b.img"));
+        assert_eq!(newest_patched(l, 250, pat).as_deref(), Ok("/sdcard/Download/kernelsu_next_patched_b.img"));
+        assert!(newest_patched(l, 251, pat).unwrap_err().contains("older"));
+        assert!(newest_patched("", 0, "patched_*.img").unwrap_err().starts_with("No patched_"));
+        assert!(newest_patched("stat: no such file\n", 0, pat).is_err());
+        assert_eq!(newest_patched("300 /sdcard/Download/a b.img\n", 1, pat).as_deref(), Ok("/sdcard/Download/a b.img"));
     }
 }
