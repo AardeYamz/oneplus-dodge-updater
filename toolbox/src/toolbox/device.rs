@@ -1,6 +1,6 @@
 //! Device state, the "is this really a dodge, and only one of them" guard, and the waits that every flash path needs.
 use crate::parse;
-use crate::toolbox::proc::must;
+use crate::toolbox::proc::{must, Out};
 use crate::toolbox::Toolbox;
 use crate::util::R;
 use std::time::{Duration, Instant};
@@ -20,6 +20,12 @@ fn poll_boot(timeout: Duration, mut booted: impl FnMut() -> R<bool>, mut pause: 
         pause();
     }
     Err("The phone did not finish booting within 20 minutes. Check its screen, then run this step again.".into())
+}
+
+/// Whether what `fastboot devices` (for "fastboot") or `adb devices` printed shows the phone in `state`.
+fn shows(state: &str, devices: &Out) -> bool {
+    devices.code == Some(0)
+        && if state == "fastboot" { parse::is_fastboot(&devices.out) } else { parse::adb_state(&devices.out).as_deref() == Some(state) }
 }
 
 impl Toolbox {
@@ -57,13 +63,8 @@ impl Toolbox {
 
     /// One poll. It asks only the tool that can see `state`, where `device_state` may have to run both.
     fn is_in(&self, state: &str) -> bool {
-        if state == "fastboot" {
-            let f = self.fastboot(&["devices"], true);
-            f.code == Some(0) && parse::is_fastboot(&f.out)
-        } else {
-            let a = self.adb(&["devices"], true);
-            a.code == Some(0) && parse::adb_state(&a.out).as_deref() == Some(state)
-        }
+        let devices = if state == "fastboot" { self.fastboot(&["devices"], true) } else { self.adb(&["devices"], true) };
+        shows(state, &devices)
     }
 
     /// Leave a restarting phone alone for `secs` before the first poll.
@@ -134,6 +135,15 @@ impl Toolbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_poll_reads_the_listing_of_the_tool_it_asked() {
+        let out = |code, text: &str| Out { code: Some(code), out: text.into() };
+        assert!(shows("fastboot", &out(0, "dbda67d8\t fastboot\n")));
+        assert!(shows("sideload", &out(0, "List of devices attached\ndbda67d8\tsideload\n")));
+        assert!(!shows("device", &out(0, "List of devices attached\n")));
+        assert!(!shows("device", &out(1, "dbda67d8\tdevice\n")));
+    }
 
     #[test]
     fn the_boot_wait_ends_on_boot_timeout_or_error() {
