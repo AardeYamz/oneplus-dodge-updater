@@ -249,8 +249,7 @@ impl Toolbox {
         }
         self.to_bootloader()?;
         must(self.fastboot(&["flash", "recovery", &path_str(&img)], false))?;
-        must(self.fastboot(&["reboot"], false))?;
-        self.wait_boot()?;
+        self.reboot_and_wait_boot()?;
         Ok("OrangeFox flashed and the phone booted.")
     }
 
@@ -292,8 +291,7 @@ impl Toolbox {
         }
         self.to_bootloader()?;
         must(self.fastboot(&["flash", "init_boot", &path_str(&out)], false))?;
-        must(self.fastboot(&["reboot"], false))?;
-        self.wait_boot()?;
+        self.reboot_and_wait_boot()?;
         Ok("Root flashed. Open the KernelSU-Next manager and confirm it says Working.")
     }
 

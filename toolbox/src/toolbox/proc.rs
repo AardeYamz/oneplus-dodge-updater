@@ -173,7 +173,7 @@ impl Toolbox {
                 pending.push_str(&tail);
             }
         }
-        if !quiet && !pending.is_empty() {
+        if !pending.is_empty() {
             self.log(&pending, "out");
         }
         let child = if quiet { local } else { lock(&self.running).take() };

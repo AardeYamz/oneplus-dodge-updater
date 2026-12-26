@@ -198,8 +198,7 @@ impl Toolbox {
         self.to_bootloader()?;
         must(self.fastboot(&["flash", &format!("boot{slot}"), &path_str(&boot)], false))?;
         must(self.fastboot(&["flash", &format!("init_boot{slot}"), &path_str(&init)], false))?;
-        must(self.fastboot(&["reboot"], false))?;
-        self.wait_boot()?;
+        self.reboot_and_wait_boot()?;
         Ok("SUSFS kernel flashed and the phone booted. If modules do not mount, run \"Check SUSFS\": the KSU-Next manager app may need upgrading to the kernel's API.")
     }
 
@@ -216,8 +215,7 @@ impl Toolbox {
         self.to_bootloader()?;
         must(self.fastboot(&["flash", &format!("boot{slot}"), &path_str(&boot)], false))?;
         must(self.fastboot(&["flash", &format!("init_boot{slot}"), &path_str(&init)], false))?;
-        must(self.fastboot(&["reboot"], false))?;
-        self.wait_boot()?;
+        self.reboot_and_wait_boot()?;
         Ok("Restored the backed-up boot + init_boot.")
     }
 
