@@ -78,7 +78,8 @@ impl Toolbox {
         let _ = Command::new(opener).arg(dir).spawn();
     }
 
-    /// Hand off to the original PowerShell script in its own console window.
+    /// Hand off to the original PowerShell script in its own console window, with the Toolbox's device and source
+    /// settings passed as the environment variables the script (and `.env`) reads.
     pub fn run_script(&self) {
         let root = PathBuf::from(self.s("root"));
         let script = root.join("scripts").join("update-lineage.ps1");
@@ -89,7 +90,25 @@ impl Toolbox {
         std::os::windows::process::CommandExt::raw_arg(&mut c, script_command(&script));
         #[cfg(not(windows))]
         c.arg(script_command(&script));
-        c.current_dir(&root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let (aliases, fastboot) = self.device_lists();
+        let env = [
+            ("DODGE_DATA_ROOT", self.s("dataRoot")),
+            ("DODGE_DEVICE", self.device()),
+            ("DODGE_ROM_NAME", self.rom_name()),
+            ("DODGE_ROM_API", self.rom_api()),
+            ("DODGE_ROM_PATTERN", self.rom_pattern()),
+            ("DODGE_VERSION_PROP", self.version_prop()),
+            ("DODGE_ROM_IMAGES", self.rom_images().join(",")),
+            ("DODGE_DEVICE_ALIASES", aliases.join(",")),
+            ("DODGE_FASTBOOT_PRODUCTS", fastboot.join(",")),
+            ("DODGE_RECOVERY_SIZE", self.s("recoverySize")),
+            ("DODGE_GAPPS", self.s_or("gapps", super::settings::DEFAULT_GAPPS)),
+            ("DODGE_FOX_ZIP", self.s_or("foxZip", super::settings::DEFAULT_FOX_ZIP)),
+            ("DODGE_KSU_PACKAGE", self.ksu_package()),
+            ("DODGE_KSU_PATCHED", self.ksu_patched()),
+            ("DODGE_KMI", self.kmi()),
+        ];
+        c.current_dir(&root).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).envs(env);
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut c, DETACHED_PROCESS);
         let _ = c.spawn();
