@@ -1,11 +1,14 @@
 //! Device state, the "is this really a dodge, and only one of them" guard, and the waits that every flash path needs.
 use crate::parse;
-use crate::toolbox::proc::must;
+use crate::toolbox::proc::{must, Out};
 use crate::toolbox::Toolbox;
 use crate::util::R;
 use std::time::{Duration, Instant};
 
 const BOOT_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+// After a reboot command there is nothing to poll for a while. Set a little under what a dodge takes to show up.
+const BOOTLOADER_SETTLE_SECS: u64 = 6; // it takes about 9
+const SYSTEM_SETTLE_SECS: u64 = 15; // it takes 19 to 25
 
 /// Asks `booted` until it says yes or `timeout` has passed, calling `pause` between tries.
 fn poll_boot(timeout: Duration, mut booted: impl FnMut() -> R<bool>, mut pause: impl FnMut()) -> R<()> {
@@ -17,6 +20,12 @@ fn poll_boot(timeout: Duration, mut booted: impl FnMut() -> R<bool>, mut pause: 
         pause();
     }
     Err("The phone did not finish booting within 20 minutes. Check its screen, then run this step again.".into())
+}
+
+/// Whether what `fastboot devices` (for "fastboot") or `adb devices` printed shows the phone in `state`.
+fn shows(state: &str, devices: &Out) -> bool {
+    devices.code == Some(0)
+        && if state == "fastboot" { parse::is_fastboot(&devices.out) } else { parse::adb_state(&devices.out).as_deref() == Some(state) }
 }
 
 impl Toolbox {
@@ -43,13 +52,34 @@ impl Toolbox {
         self.log(&format!("Waiting for the phone in '{state}' mode..."), "info");
         for _ in 0..timeout_sec / 3 {
             self.check_cancel()?;
-            if self.device_state() == state {
+            if self.is_in(state) {
                 return Ok(());
             }
             self.sleep(3000);
         }
         self.check_cancel()?;
         Err(format!("Phone never reached '{state}' mode."))
+    }
+
+    /// One poll. It asks only the tool that can see `state`, where `device_state` may have to run both.
+    fn is_in(&self, state: &str) -> bool {
+        let devices = if state == "fastboot" { self.fastboot(&["devices"], true) } else { self.adb(&["devices"], true) };
+        shows(state, &devices)
+    }
+
+    /// Leave a restarting phone alone for `secs` before the first poll.
+    fn settle(&self, secs: u64) {
+        if !self.dry_run() {
+            self.log(&format!("The phone is restarting: checking for it in {secs} s."), "info");
+            self.sleep(secs * 1000);
+        }
+    }
+
+    /// `fastboot reboot` to system, then wait for the boot to complete.
+    pub(crate) fn reboot_and_wait_boot(&self) -> R<()> {
+        must(self.fastboot(&["reboot"], false))?;
+        self.settle(SYSTEM_SETTLE_SECS);
+        self.wait_boot()
     }
 
     pub(crate) fn wait_boot(&self) -> R<()> {
@@ -94,6 +124,7 @@ impl Toolbox {
         self.guard_device()?;
         if self.device_state() != "fastboot" {
             must(self.adb(&["reboot", "bootloader"], false))?;
+            self.settle(BOOTLOADER_SETTLE_SECS);
             self.wait_for("fastboot", 60)?;
             self.guard_device()?;
         }
@@ -104,6 +135,15 @@ impl Toolbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_poll_reads_the_listing_of_the_tool_it_asked() {
+        let out = |code, text: &str| Out { code: Some(code), out: text.into() };
+        assert!(shows("fastboot", &out(0, "dbda67d8\t fastboot\n")));
+        assert!(shows("sideload", &out(0, "List of devices attached\ndbda67d8\tsideload\n")));
+        assert!(!shows("device", &out(0, "List of devices attached\n")));
+        assert!(!shows("device", &out(1, "dbda67d8\tdevice\n")));
+    }
 
     #[test]
     fn the_boot_wait_ends_on_boot_timeout_or_error() {
