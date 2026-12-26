@@ -31,7 +31,10 @@ const PIPE_DRAIN: Duration = Duration::from_millis(500);
 // The UI offers to stop a command that looks stuck. A flash normally takes seconds, so it is timed from its start. A sideload
 // takes minutes and sits silent near 47% while the phone installs, so it is timed from its last output.
 const FLASH_STALL: Duration = Duration::from_secs(30);
-const SIDELOAD_STALL: Duration = Duration::from_secs(150); // a ROM install has been silent for 147 s
+const SIDELOAD_STALL: Duration = Duration::from_secs(150); // stopped partway through the transfer
+const INSTALL_STALL: Duration = Duration::from_secs(360); // the pause near 47%: a ROM install has been silent for 160 s
+/// From this percentage on, silence means the phone is installing what it has read.
+const INSTALL_PCT: u64 = 45;
 const STALL_AGAIN: Duration = Duration::from_secs(120); // after "Keep waiting" on either prompt
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -109,13 +112,13 @@ impl Toolbox {
         let mut exited_at: Option<Instant> = None;
         let watch = args.first().copied().filter(|a| !quiet && matches!(*a, "flash" | "sideload"));
         let started = Instant::now();
-        let mut since = started;
         let (mut last_output, mut longest_silence) = (started, Duration::ZERO);
-        let mut warn_after = if watch == Some("flash") { FLASH_STALL } else { SIDELOAD_STALL };
+        let mut stall = Stall::new(watch == Some("flash"), started);
         loop {
-            if let Some(kind) = watch.filter(|_| exited_at.is_none() && since.elapsed() >= warn_after) {
-                let _ = self.app.emit("stall", json!({ "kind": kind, "secs": since.elapsed().as_secs() }));
-                warn_after = since.elapsed() + STALL_AGAIN;
+            if let Some(kind) = watch.filter(|_| exited_at.is_none()) {
+                if let Some(secs) = stall.due(Instant::now()) {
+                    let _ = self.app.emit("stall", json!({ "kind": kind, "secs": secs, "pct": stall.pct }));
+                }
             }
             let chunk = match rx.recv_timeout(POLL) {
                 Ok(chunk) => Some(chunk),
@@ -141,11 +144,10 @@ impl Toolbox {
                 longest_silence = longest_silence.max(last_output.elapsed());
                 last_output = Instant::now();
                 if watch == Some("sideload") {
-                    since = Instant::now();
-                    warn_after = SIDELOAD_STALL;
+                    let done = stall.heard(&text, Instant::now());
                     let _ = self.app.emit("stall", Value::Null); // it moved again
                     // `adb sideload` prints "serving: 'x.zip' (~47%)"; show that instead of an empty bar.
-                    if let Some(done) = percent(&text) {
+                    if let Some(done) = done {
                         let label = args.last().map(|a| file_name(Path::new(a))).unwrap_or_default();
                         self.progress(json!({ "label": label, "done": done, "total": 100 }));
                     }
@@ -251,6 +253,42 @@ fn percent(text: &str) -> Option<u64> {
     digits.parse().ok().filter(|p| *p <= 100)
 }
 
+/// How long a sideload may stay silent before the page asks whether it is stuck.
+fn sideload_stall(pct: Option<u64>) -> Duration {
+    if pct.is_some_and(|p| p >= INSTALL_PCT) { INSTALL_STALL } else { SIDELOAD_STALL }
+}
+
+/// When a flash or sideload has been silent long enough to ask about it.
+struct Stall {
+    since: Instant, // a flash: its start; a sideload: its last output
+    warn_after: Duration,
+    pct: Option<u64>, // the last percentage adb sideload printed
+}
+
+impl Stall {
+    fn new(flash: bool, now: Instant) -> Self {
+        Self { since: now, warn_after: if flash { FLASH_STALL } else { SIDELOAD_STALL }, pct: None }
+    }
+
+    /// A sideload printed `text`: the clock restarts. Returns the percentage in it, if any.
+    fn heard(&mut self, text: &str, now: Instant) -> Option<u64> {
+        let done = percent(text);
+        self.since = now;
+        self.pct = done.or(self.pct);
+        self.warn_after = sideload_stall(self.pct);
+        done
+    }
+
+    /// The seconds of silence, once it is time to ask; then not again for `STALL_AGAIN`.
+    fn due(&mut self, now: Instant) -> Option<u64> {
+        let quiet = now.duration_since(self.since);
+        (quiet >= self.warn_after).then(|| {
+            self.warn_after = quiet + STALL_AGAIN;
+            quiet.as_secs()
+        })
+    }
+}
+
 /// One timings.csv line. The action is quoted, so its own double quotes become single ones.
 fn csv_row(now: u64, what: &str, took: &str, silence: &str, code: &str) -> String {
     format!("{now},\"{}\",{took},{silence},{code}\n", what.replace('"', "'"))
@@ -297,6 +335,35 @@ mod tests {
         assert_eq!(percent("(~100%)"), Some(100));
         assert_eq!(percent("Total xfer: 1.00x\n"), None);
         assert_eq!(percent("(~250%)"), None);
+    }
+
+    #[test]
+    fn the_install_pause_gets_longer_before_a_warning() {
+        assert_eq!(sideload_stall(None), SIDELOAD_STALL);
+        assert_eq!(sideload_stall(Some(20)), SIDELOAD_STALL);
+        assert_eq!(sideload_stall(Some(47)), INSTALL_STALL);
+    }
+
+    #[test]
+    fn a_silent_flash_is_asked_about_then_left_for_a_while() {
+        let start = Instant::now();
+        let mut stall = Stall::new(true, start);
+        assert_eq!(stall.due(start), None);
+        assert_eq!(stall.due(start + FLASH_STALL), Some(FLASH_STALL.as_secs()));
+        assert_eq!(stall.due(start + FLASH_STALL), None);
+        assert!(stall.due(start + FLASH_STALL + STALL_AGAIN).is_some());
+    }
+
+    #[test]
+    fn sideload_output_restarts_the_clock_and_keeps_the_last_percentage() {
+        let start = Instant::now();
+        let mut stall = Stall::new(false, start);
+        let later = start + SIDELOAD_STALL;
+        assert_eq!(stall.heard("(~47%)", later), Some(47));
+        assert_eq!(stall.heard("Total xfer: 1.00x", later), None);
+        assert_eq!(stall.pct, Some(47));
+        assert_eq!(stall.due(later + SIDELOAD_STALL), None); // installing
+        assert_eq!(stall.due(later + INSTALL_STALL), Some(INSTALL_STALL.as_secs()));
     }
 
     #[test]
