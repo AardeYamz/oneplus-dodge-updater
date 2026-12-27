@@ -1112,12 +1112,12 @@ Duck after: **Mount Danger → Info** ("Mount observation coverage is limited"),
 
 **Source check on 2026-12-17 02:27 UTC:** `https://evoker.qzz.io/key` now serves a **new pool key**, not the old one:
 
-| | Old pool key | New pool key (2026-12-17) |
-|---|---|---|
-| Leaf serial | `90e5560dc356e8d28f3db490f1ae1f3a` | `74a005e198911d4c36724f7dbb68a9bf` |
-| Leaf notAfter (UTC) | 2026-12-16 06:14:28 (expired) | **2026-12-20 06:17:38** |
-| On CRL? | No | No (1,881 entries) |
-| Notes | T.A.K.R. entry 57 | 4 certs, ECDSA; **not yet tested on the device** |
+|                     | Old pool key                       | New pool key (2026-12-17)                        |
+| ------------------- | ---------------------------------- | ------------------------------------------------ |
+| Leaf serial         | `90e5560dc356e8d28f3db490f1ae1f3a` | `74a005e198911d4c36724f7dbb68a9bf`               |
+| Leaf notAfter (UTC) | 2026-12-16 06:14:28 (expired)      | **2026-12-20 06:17:38**                          |
+| On CRL?             | No                                 | No (1,881 entries)                               |
+| Notes               | T.A.K.R. entry 57                  | 4 certs, ECDSA; **not yet tested on the device** |
 
 **Install:** flash the v1.4.1 zip (`TrickyStore-autofetch.zip`, sha256 `5c7046489fd40cca4b88bc465ccf589015226f3f6bfaaa3f830597258132d351`, 47,908 bytes) in the KernelSU-Next manager and reboot. After the first boot, edit `/data/adb/trickystore_autofetch/config.conf`. The module copies this file from its module folder on the first boot; changes to it survive module updates and apply on the next check cycle (no reboot needed):
 
