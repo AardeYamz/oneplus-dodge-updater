@@ -65,6 +65,7 @@ impl Settings {
             "foxZip": or("DODGE_FOX_ZIP", DEFAULT_FOX_ZIP),
             "susfsBoot": or("DODGE_SUSFS_BOOT", ""),
             "ksuPackage": or("DODGE_KSU_PACKAGE", DEFAULT_KSU_PACKAGE),
+            "ksuApk": or("DODGE_KSU_APK", ""),
             "ksuPatched": or("DODGE_KSU_PATCHED", DEFAULT_KSU_PATCHED),
             "kmi": or("DODGE_KMI", DEFAULT_KMI),
             "susfsReleases": or("DODGE_SUSFS_RELEASES", DEFAULT_SUSFS_RELEASES),

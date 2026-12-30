@@ -168,6 +168,33 @@ pub fn safe_glob(pattern: &str) -> bool {
     !pattern.is_empty() && pattern.bytes().all(|b| b.is_ascii_alphanumeric() || b"._*-".contains(&b))
 }
 
+/// A plain token (letters, digits, `.`, `_`, `-`): safe as one `adb shell` argument.
+pub fn safe_token(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+/// The APK path from `adb shell pm path <pkg>` (`package:/data/app/.../base.apk`). None when no path is listed.
+pub fn apk_path(out: &str) -> Option<String> {
+    out.lines().find_map(|l| l.trim().strip_prefix("package:").map(str::to_string)).filter(|p| p.starts_with('/'))
+}
+
+/// Where the manager APK keeps `ksud`: `lib/<abi>/libksud.so`, with any single ABI folder as a fallback.
+pub fn ksud_entry(names: &[String], abi: &str) -> Option<String> {
+    let exact = format!("lib/{abi}/libksud.so");
+    names.iter().find(|n| n.as_str() == exact.as_str()).or_else(|| {
+        names.iter().find(|n| {
+            n.strip_prefix("lib/")
+                .and_then(|r| r.strip_suffix("/libksud.so"))
+                .is_some_and(|a| !a.is_empty() && !a.contains('/'))
+        })
+    }).cloned()
+}
+
+/// The name ksud writes the patched image under: `pattern` with every `*` replaced by the build date.
+pub fn patched_name(pattern: &str, date: &str) -> String {
+    pattern.replace('*', date)
+}
+
 /// Splits a command line on whitespace, keeping "quoted parts" together and dropping their quotes.
 /// Was `line.match(/"[^"]*"|\S+/g).map((s) => s.replace(/^"|"$/g, ''))`.
 pub fn split_line(line: &str) -> Vec<String> {
@@ -746,5 +773,20 @@ mod tests {
         assert!(newest_patched("", 0, "patched_*.img").unwrap_err().starts_with("No patched_"));
         assert!(newest_patched("stat: no such file\n", 0, pat).is_err());
         assert_eq!(newest_patched("300 /sdcard/Download/a b.img\n", 1, pat).as_deref(), Ok("/sdcard/Download/a b.img"));
+    }
+
+    #[test]
+    fn ksud_comes_out_of_the_manager_apk() {
+        assert_eq!(apk_path("package:/data/app/a/b/base.apk\n").as_deref(), Some("/data/app/a/b/base.apk"));
+        assert_eq!(apk_path("package:\n"), None);
+        assert_eq!(apk_path("Error: package not found\n"), None);
+        let names: Vec<String> = ["lib/arm64-v8a/libksud.so", "lib/arm64-v8a/libmagiskboot.so", "classes.dex"].map(String::from).to_vec();
+        assert_eq!(ksud_entry(&names, "arm64-v8a").as_deref(), Some("lib/arm64-v8a/libksud.so"));
+        assert_eq!(ksud_entry(&names, "x86_64").as_deref(), Some("lib/arm64-v8a/libksud.so"));
+        assert_eq!(ksud_entry(&["classes.dex".to_string()], "arm64-v8a"), None);
+        assert_eq!(patched_name("kernelsu_next_patched_*.img", "20261208"), "kernelsu_next_patched_20261208.img");
+        assert_eq!(patched_name("fixed.img", "20261208"), "fixed.img");
+        assert!(safe_token("android15-6.6") && safe_token("com.rifsxd.ksunext") && safe_token("arm64-v8a"));
+        assert!(!safe_token("") && !safe_token("a b") && !safe_token("a;b"));
     }
 }
