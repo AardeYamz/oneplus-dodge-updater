@@ -8,6 +8,7 @@ use crate::util::{err, file_name, lock, path_str, size_is, R};
 use serde_json::{json, Value};
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -47,6 +48,20 @@ fn date_bound(value: &str, label: &str) -> R<String> {
     } else {
         Err(format!("{label} must be a date like 2026-12-01."))
     }
+}
+
+/// Write the `lib/<abi>/libksud.so` entry of the manager APK to `out`.
+fn extract_ksud(apk: &Path, abi: &str, out: &Path) -> R<()> {
+    let mut archive = zip::ZipArchive::new(fs::File::open(apk).map_err(err)?).map_err(err)?;
+    let names: Vec<String> = archive.file_names().filter_map(Result::ok).map(|n| n.into_owned()).collect();
+    let entry = parse::ksud_entry(&names, abi)
+        .ok_or_else(|| format!("No lib/{abi}/libksud.so in {} (not a KernelSU-Next manager APK?).", file_name(apk)))?;
+    let mut data = Vec::new();
+    archive.by_name(&entry).map_err(err)?.read_to_end(&mut data).map_err(err)?;
+    if let Some(parent) = out.parent() {
+        fs::create_dir_all(parent).map_err(err)?;
+    }
+    fs::write(out, data).map_err(err)
 }
 
 /// One downloaded build file or folder, with the date in its name.
@@ -287,6 +302,80 @@ impl Toolbox {
         ))
     }
 
+    /// Patch the pushed init_boot.img with the `ksud` binary from the KernelSU-Next manager APK. It runs as the adb
+    /// shell user (no root) and writes the image to /sdcard/Download, so no manager UI taps are needed.
+    pub(crate) fn patch_ksu(&self) -> R<String> {
+        self.require_space()?;
+        let (date, pushed_at) = self.need_target(|t| (t.date.clone(), t.pushed_at))?;
+        if pushed_at.is_none() {
+            return Err("Run \"Push init_boot\" first: the patch works on the pushed init_boot image.".into());
+        }
+        if !parse::valid_build_date(&date) {
+            return Err("Pick a build first (step 1): its date names the pushed init_boot image.".into());
+        }
+        let kmi = self.kmi();
+        if !parse::safe_token(&kmi) {
+            return Err(format!("The kmi setting must be a plain token like android15-6.6, not '{kmi}'."));
+        }
+        let pattern = self.ksu_patched();
+        if !parse::safe_glob(&pattern) {
+            return Err(format!("The ksuPatched setting must be a plain file pattern (letters, digits, . _ - *), not '{pattern}'."));
+        }
+        let out_name = parse::patched_name(&pattern, &date);
+        let remote_ksud = "/data/local/tmp/toolbox-ksud";
+        let pushed_img = format!("/sdcard/Download/init_boot_{date}.img");
+        let command = format!("{remote_ksud} boot-patch -b {pushed_img} --kmi {kmi} -o /sdcard/Download --out-name {out_name}");
+        if self.dry_run() {
+            self.adb(&["shell", &command], false);
+            return Ok(format!("Dry run: would patch init_boot_{date}.img with ksud to /sdcard/Download/{out_name}."));
+        }
+        self.guard_device()?;
+        if self.device_state() != "device" {
+            return Err("Boot the phone to system first: the patch runs ksud on the phone over adb.".into());
+        }
+        let dir = self.artifact(&["kernelsu-next"]);
+        fs::create_dir_all(&dir).map_err(err)?;
+        let apk = {
+            let configured = self.s("ksuApk");
+            if !configured.trim().is_empty() {
+                let p = self.abs(&configured);
+                if !p.is_file() {
+                    return Err(format!("KernelSU-Next manager APK not found: {}", p.display()));
+                }
+                p
+            } else {
+                let pkg = self.ksu_package();
+                if !parse::safe_token(&pkg) {
+                    return Err(format!("The ksuPackage setting is not a package name: '{pkg}'."));
+                }
+                let listed = self.adb(&["shell", "pm", "path", &pkg], true);
+                let remote_apk = parse::apk_path(&listed.out).ok_or_else(|| {
+                    format!("The KernelSU-Next manager ({pkg}) is not installed on the phone. Install it, or set \"KernelSU-Next manager APK\" in Settings.")
+                })?;
+                let local = dir.join("manager.apk");
+                must(self.adb(&["pull", &remote_apk, &path_str(&local)], false))?;
+                local
+            }
+        };
+        let abi = self.prop("ro.product.cpu.abi");
+        if !parse::safe_token(&abi) {
+            return Err(format!("Could not read the phone's CPU ABI (got '{abi}')."));
+        }
+        let ksud = dir.join("ksud");
+        extract_ksud(&apk, &abi, &ksud)?;
+        self.log(&format!("ksud from {} (abi {abi}); KMI {kmi}.", file_name(&apk)), "info");
+        must(self.adb(&["push", &path_str(&ksud), remote_ksud], false))?;
+        must(self.adb(&["shell", "chmod", "755", remote_ksud], true))?;
+        let r = self.adb(&["shell", &command], false);
+        let _ = self.adb(&["shell", "rm", "-f", remote_ksud], true);
+        self.check_cancel()?;
+        let out = must(r)?;
+        if !out.contains("Done!") {
+            return Err("ksud did not report success. Check the log above, and patch init_boot in the manager if needed.".into());
+        }
+        Ok(format!("Patched with ksud ({kmi}) -> /sdcard/Download/{out_name}. Next: pull, check and flash."))
+    }
+
     pub(crate) fn pull_and_flash_ksu(&self) -> R<&'static str> {
         self.require_space()?;
         let (date, pushed_at) = self.need_target(|t| (t.date.clone(), t.pushed_at))?;
@@ -486,6 +575,27 @@ mod tests {
         assert_eq!(date_bound("2026-12-01", "Keep from").unwrap(), "20261201");
         assert_eq!(date_bound("", "Keep from").unwrap(), "");
         assert!(date_bound("soon", "Keep from").is_err());
+    }
+
+    #[test]
+    fn extract_ksud_reads_the_bundled_binary() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("dodge-ksud-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let apk = dir.join("manager.apk");
+        let mut w = zip::ZipWriter::new(fs::File::create(&apk).unwrap());
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        w.start_file("lib/arm64-v8a/libksud.so", opts).unwrap();
+        w.write_all(b"#!/bin/sh\n").unwrap();
+        w.finish().unwrap();
+        let out = dir.join("ksud");
+        extract_ksud(&apk, "arm64-v8a", &out).unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"#!/bin/sh\n");
+        // Another ABI name still finds the one bundled binary.
+        extract_ksud(&apk, "x86_64", &out).unwrap();
+        assert!(extract_ksud(&apk, "", &out).is_ok());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
