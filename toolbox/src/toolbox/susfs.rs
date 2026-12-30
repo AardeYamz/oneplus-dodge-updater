@@ -230,7 +230,7 @@ impl Toolbox {
         let features = self.su("/data/adb/ksud susfs features");
         let supported = parse::susfs_supported(&support, &version);
         let pkg = self.ksu_package();
-        if !pkg.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+        if !parse::safe_token(&pkg) {
             return Err(format!("The ksuPackage setting is not a package name: '{pkg}'."));
         }
         let mgr = self.adb(&["shell", "dumpsys", "package", &pkg], true).out;
