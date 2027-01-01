@@ -388,7 +388,11 @@ tb.onProgress((p) => {
   if (!p) return;
   const pct = p.total ? (p.done / p.total) * 100 : 0;
   $('fill').style.width = pct + '%';
-  $('ptext').textContent = `${p.label}  ${(p.done / 1e6).toFixed(0)} / ${p.total ? (p.total / 1e6).toFixed(0) : '?'} MB`;
+  // A download reports bytes; `adb sideload` reports a percentage with total 100.
+  const amount = p.percent
+    ? `${p.done}%`
+    : `${(p.done / 1e6).toFixed(0)} / ${p.total ? (p.total / 1e6).toFixed(0) : '?'} MB`;
+  $('ptext').textContent = `${p.label}  ${amount}`;
 });
 
 $('refresh').onclick = () => {
