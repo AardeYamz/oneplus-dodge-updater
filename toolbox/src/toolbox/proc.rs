@@ -149,7 +149,7 @@ impl Toolbox {
                     // `adb sideload` prints "serving: 'x.zip' (~47%)"; show that instead of an empty bar.
                     if let Some(done) = done {
                         let label = args.last().map(|a| file_name(Path::new(a))).unwrap_or_default();
-                        self.progress(json!({ "label": label, "done": done, "total": 100 }));
+                        self.progress(json!({ "label": label, "done": done, "total": 100, "percent": true }));
                     }
                 }
             }
