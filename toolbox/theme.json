@@ -1,8 +1,8 @@
 {
-  "version": "v2026-12-13-1322",
+  "version": "v2027-01-01-0605",
   "files": {
-    "yl-theme.css": "b04c722b8193e27fb6a1d4440c8a30e264d5126ada086848881cde02d69ede4e",
-    "yl-theme.js": "bee8a4cf7cf80d5e8240cd82e2c42f75e9ed86ae0620a60fd0d56d731cbd2a6c",
+    "yl-theme.css": "27ae4843e49637f0c707eb6fdde4eff50c85f87fa1716649df60bb5479e56b6a",
+    "yl-theme.js": "f9bbab5780b72335bf4739217bf47b6d840ad9376ffb3fac84288c430cd1b7cd",
     "favicon.svg": "6a7fee6be812acf87e0d0d8cb4458b23e76d925928250ca4f758155f5d8823e4"
   }
 }
